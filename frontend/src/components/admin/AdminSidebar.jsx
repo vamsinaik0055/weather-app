@@ -1,5 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
+import { getPublicSiteUrl, getSiteMode } from '../../utils/siteMode';
 import {
   BarChart3,
   CloudSun,
@@ -51,10 +52,22 @@ export default function AdminSidebar({
           <Users size={17} aria-hidden="true" />
           <span>Recent Visitors</span>
         </a>
-        <Link to="/" className="sidebar-link">
-          <CloudSun size={17} aria-hidden="true" />
-          <span>Public Weather</span>
-        </Link>
+        {getSiteMode() === 'admin' ? (
+          <a
+            href={getPublicSiteUrl()}
+            className="sidebar-link"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <CloudSun size={17} aria-hidden="true" />
+            <span>Public Weather</span>
+          </a>
+        ) : (
+          <Link to="/" className="sidebar-link">
+            <CloudSun size={17} aria-hidden="true" />
+            <span>Public Weather</span>
+          </Link>
+        )}
         <Link to="/privacy" className="sidebar-link">
           <Shield size={17} aria-hidden="true" />
           <span>Privacy Policy</span>

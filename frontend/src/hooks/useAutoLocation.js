@@ -5,6 +5,7 @@ import {
   mapGeolocationError,
   queryGeolocationPermission,
   requestBrowserCoordinates,
+  shouldAutoRequestLocation,
 } from '../services/locationService';
 import { reverseGeocodeCoords } from '../services/weatherApi';
 
@@ -74,14 +75,11 @@ export function useAutoLocation({ onLocationResolved }) {
       const state = await queryGeolocationPermission();
       if (!mounted) return;
 
-      if (state === 'granted') {
+      if (shouldAutoRequestLocation(state, true)) {
         await fetchCurrentLocationWeather();
-      } else if (state === 'denied') {
+      } else {
         setLocationStatus('denied');
         setLocationError(LOCATION_MESSAGES.denied);
-      } else {
-        // 'prompt' or Permissions API unsupported -> show "Welcome to Weather" screen
-        setLocationStatus('prompt');
       }
 
       // Listen for permission changes in browser settings if supported

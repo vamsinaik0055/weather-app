@@ -93,6 +93,36 @@ describe('Backend HTTP, Security, CORS, Validation & Auth Protection', () => {
     assert.equal(allowed.status, 200);
     assert.equal(allowed.headers.get('access-control-allow-origin'), 'http://localhost:5173');
 
+    const origOrigins = env.corsOrigins;
+    try {
+      env.corsOrigins = [
+        'https://weather-app-three-phi-74.vercel.app',
+        'https://skyweather-naik.vercel.app',
+        'https://weathernaik.vercel.app',
+      ];
+      const publicOriginRes = await fetch(`${baseUrl}/api/health`, {
+        headers: { Origin: 'https://skyweather-naik.vercel.app' },
+      });
+      assert.equal(publicOriginRes.status, 200);
+      assert.equal(
+        publicOriginRes.headers.get('access-control-allow-origin'),
+        'https://skyweather-naik.vercel.app'
+      );
+      assert.equal(publicOriginRes.headers.get('access-control-allow-credentials'), 'true');
+
+      const adminOriginRes = await fetch(`${baseUrl}/api/health`, {
+        headers: { Origin: 'https://weathernaik.vercel.app' },
+      });
+      assert.equal(adminOriginRes.status, 200);
+      assert.equal(
+        adminOriginRes.headers.get('access-control-allow-origin'),
+        'https://weathernaik.vercel.app'
+      );
+      assert.equal(adminOriginRes.headers.get('access-control-allow-credentials'), 'true');
+    } finally {
+      env.corsOrigins = origOrigins;
+    }
+
     const blocked = await fetch(`${baseUrl}/api/health`, {
       headers: { Origin: 'https://unauthorized.example.com' },
     });

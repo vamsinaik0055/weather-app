@@ -2,12 +2,20 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { CloudOff } from 'lucide-react';
 import { useTheme } from '../hooks/useTheme';
+import { useDocumentMeta } from '../hooks/useDocumentMeta';
+import { getSiteMode } from '../utils/siteMode';
 
 /**
  * Clean 404 Not Found page matching the Weather Blue theme.
  */
 export default function NotFoundPage() {
   useTheme();
+  useDocumentMeta({
+    title: 'Page Not Found — Weather',
+    description: 'The requested page does not exist.',
+    noIndex: true,
+  });
+  const isAdminSite = getSiteMode() === 'admin';
 
   return (
     <div className="app-shell">
@@ -26,7 +34,7 @@ export default function NotFoundPage() {
               The page you requested does not exist or has moved.
             </p>
             <Link to="/" className="btn-pill btn-pill--primary" style={{ textDecoration: 'none' }}>
-              Back to Weather Home
+              {isAdminSite ? 'Back to Admin Login' : 'Back to Weather Home'}
             </Link>
           </section>
         </div>

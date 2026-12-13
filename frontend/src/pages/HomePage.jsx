@@ -14,6 +14,7 @@ import { useTheme } from '../hooks/useTheme';
 import { useRecentSearches } from '../hooks/useRecentSearches';
 import { useAutoLocation } from '../hooks/useAutoLocation';
 import { useAnalyticsConsent } from '../hooks/useAnalyticsConsent';
+import { useDocumentMeta } from '../hooks/useDocumentMeta';
 import { fetchWeatherForLocation, searchCities } from '../services/weatherApi';
 
 /**
@@ -21,6 +22,12 @@ import { fetchWeatherForLocation, searchCities } from '../services/weatherApi';
  * Displays only weather information to public visitors.
  */
 export default function HomePage() {
+  useDocumentMeta({
+    title: 'Weather — Live Local Forecasts & Conditions',
+    description:
+      'Get real-time local weather conditions, hourly outlooks, 7-day forecasts, UV index, wind speed, and city weather search.',
+    canonicalPath: '/',
+  });
   const { theme, toggleTheme } = useTheme();
   const { recentCities, addRecentCity, clearRecentCities } = useRecentSearches();
 

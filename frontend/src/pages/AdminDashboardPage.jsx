@@ -15,6 +15,7 @@ import AdminSidebar from '../components/admin/AdminSidebar';
 import DashboardCharts from '../components/admin/DashboardCharts';
 import VisitorManagementSection from '../components/admin/VisitorManagementSection';
 import { useTheme } from '../hooks/useTheme';
+import { useDocumentMeta } from '../hooks/useDocumentMeta';
 import { logoutAdmin } from '../services/authApi';
 import { fetchDashboardStats } from '../services/adminApi';
 
@@ -35,6 +36,11 @@ function KpiCard({ icon: Icon, label, value }) {
  * Displays real MongoDB visitor KPIs, Recharts analytics charts, and recent visitors.
  */
 export default function AdminDashboardPage({ admin }) {
+  useDocumentMeta({
+    title: 'Admin Dashboard — Weather Admin',
+    description: 'Private Weather analytics dashboard.',
+    noIndex: true,
+  });
   const { theme, toggleTheme } = useTheme();
   const navigate = useNavigate();
 

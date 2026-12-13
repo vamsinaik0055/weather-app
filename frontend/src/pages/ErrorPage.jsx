@@ -2,12 +2,20 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
 import { useTheme } from '../hooks/useTheme';
+import { useDocumentMeta } from '../hooks/useDocumentMeta';
+import { getSiteMode } from '../utils/siteMode';
 
 /**
  * Friendly Error Page matching the Weather Blue theme.
  */
 export default function ErrorPage({ message, onReset }) {
   useTheme();
+  useDocumentMeta({
+    title: 'Error — Weather',
+    description: 'An unexpected page error occurred.',
+    noIndex: true,
+  });
+  const isAdminSite = getSiteMode() === 'admin';
 
   const handleReload = () => {
     if (onReset) {
@@ -39,7 +47,7 @@ export default function ErrorPage({ message, onReset }) {
                 <span>Reload</span>
               </button>
               <Link to="/" className="btn-pill" style={{ textDecoration: 'none' }}>
-                Back to Weather Home
+                {isAdminSite ? 'Back to Admin Home' : 'Back to Weather Home'}
               </Link>
             </div>
           </section>

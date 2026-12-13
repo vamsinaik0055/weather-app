@@ -2,7 +2,9 @@ import React, { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { AlertCircle, ArrowLeft, Eye, EyeOff, Lock, ShieldCheck } from 'lucide-react';
 import { useTheme } from '../hooks/useTheme';
+import { useDocumentMeta } from '../hooks/useDocumentMeta';
 import { fetchCurrentAdmin, loginAdmin } from '../services/authApi';
+import { getPublicSiteUrl, getSiteMode } from '../utils/siteMode';
 
 /**
  * Private Administrator Login Page (/admin/login).
@@ -10,6 +12,13 @@ import { fetchCurrentAdmin, loginAdmin } from '../services/authApi';
  */
 export default function AdminLoginPage() {
   useTheme();
+  useDocumentMeta({
+    title: 'Admin Sign In — Weather Admin',
+    description: 'Private administrator login for Weather analytics.',
+    noIndex: true,
+  });
+  const siteMode = getSiteMode();
+  const publicSiteUrl = getPublicSiteUrl();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -66,10 +75,22 @@ export default function AdminLoginPage() {
       <main className="main-content" style={{ paddingTop: '32px' }}>
         <div className="container">
           <div style={{ marginBottom: '20px' }}>
-            <Link to="/" className="btn-pill" style={{ textDecoration: 'none' }}>
-              <ArrowLeft size={16} aria-hidden="true" />
-              <span>Back to Weather</span>
-            </Link>
+            {siteMode === 'admin' ? (
+              <a
+                href={publicSiteUrl}
+                className="btn-pill"
+                style={{ textDecoration: 'none' }}
+                rel="noopener noreferrer"
+              >
+                <ArrowLeft size={16} aria-hidden="true" />
+                <span>Public Weather Site</span>
+              </a>
+            ) : (
+              <Link to="/" className="btn-pill" style={{ textDecoration: 'none' }}>
+                <ArrowLeft size={16} aria-hidden="true" />
+                <span>Back to Weather</span>
+              </Link>
+            )}
           </div>
 
           <section className="glass-card admin-auth-card" aria-label="Administrator login">

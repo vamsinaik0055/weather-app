@@ -3,12 +3,22 @@ import { Link } from 'react-router-dom';
 import { ArrowLeft, CheckCircle2, Shield, Trash2 } from 'lucide-react';
 import { useTheme } from '../hooks/useTheme';
 import { useAnalyticsConsent } from '../hooks/useAnalyticsConsent';
+import { useDocumentMeta } from '../hooks/useDocumentMeta';
+import { getPublicSiteUrl, getSiteMode } from '../utils/siteMode';
 
 /**
  * Dedicated Privacy Policy & Visitor Privacy Controls page (/privacy).
  */
 export default function PrivacyPolicyPage() {
   useTheme();
+  useDocumentMeta({
+    title: 'Privacy Policy — Weather',
+    description:
+      'Transparent privacy policy explaining browser location permission, optional analytics consent, battery status handling, and data deletion.',
+    canonicalPath: '/privacy',
+  });
+  const siteMode = getSiteMode();
+  const publicSiteUrl = getPublicSiteUrl();
   const {
     consentStatus,
     visitorId,
@@ -44,10 +54,22 @@ export default function PrivacyPolicyPage() {
       <main className="main-content" style={{ paddingTop: '28px' }}>
         <div className="container">
           <div style={{ marginBottom: '18px' }}>
-            <Link to="/" className="btn-pill" style={{ textDecoration: 'none' }}>
-              <ArrowLeft size={16} aria-hidden="true" />
-              <span>Back to Weather</span>
-            </Link>
+            {siteMode === 'admin' ? (
+              <a
+                href={publicSiteUrl}
+                className="btn-pill"
+                style={{ textDecoration: 'none' }}
+                rel="noopener noreferrer"
+              >
+                <ArrowLeft size={16} aria-hidden="true" />
+                <span>Open Public Weather</span>
+              </a>
+            ) : (
+              <Link to="/" className="btn-pill" style={{ textDecoration: 'none' }}>
+                <ArrowLeft size={16} aria-hidden="true" />
+                <span>Back to Weather</span>
+              </Link>
+            )}
           </div>
 
           <article className="glass-card privacy-card">

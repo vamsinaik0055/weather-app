@@ -21,6 +21,16 @@ export function isGeolocationSupported() {
 }
 
 /**
+ * Determines whether startup should immediately trigger geolocation detection.
+ * Automatically requests location for 'granted', 'prompt', and 'unsupported' Permissions API
+ * (when navigator.geolocation exists), while never looping when already 'denied'.
+ */
+export function shouldAutoRequestLocation(permissionState, geolocationSupported) {
+  if (!geolocationSupported) return false;
+  return permissionState !== 'denied';
+}
+
+/**
  * Checks geolocation permission state using the Permissions API where supported.
  * Returns 'granted' | 'prompt' | 'denied' | 'unsupported'.
  */

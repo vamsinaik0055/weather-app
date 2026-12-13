@@ -203,3 +203,21 @@ npm run build
   2. Add an available `.vercel.app` subdomain (e.g., `weather-<your-name>.vercel.app`) or your own custom domain (e.g., `weather.yourdomain.com`).
   3. If using a custom domain, add the `A` / `CNAME` DNS record shown in Vercel and wait for Vercel to issue the TLS/HTTPS certificate automatically.
   4. Update `CORS_ORIGIN` on your backend host to include the exact final `https://` URL, then verify HTTPS, weather search, Geolocation, and `/admin/login` on the final domain.
+
+### Two-Domain Separation Setup (Public Weather vs. Private Admin)
+
+You can deploy two separate Vercel projects from the same `frontend/` directory:
+
+1. **Public Weather Project** (e.g., `https://weather-app-three-phi-74.vercel.app` or `https://skyweather-naik.vercel.app`):
+   - `VITE_API_BASE_URL=https://weather-backend-11bb.onrender.com/api`
+   - `VITE_SITE_MODE=public`
+   - `VITE_PUBLIC_SITE_URL=https://<your-public-domain>`
+   - Generates indexable `robots.txt`, `sitemap.xml`, canonical tags, and returns 404 on `/admin*`.
+2. **Private Admin Project** (e.g., `https://weathernaik.vercel.app`):
+   - `VITE_API_BASE_URL=https://weather-backend-11bb.onrender.com/api`
+   - `VITE_SITE_MODE=admin`
+   - `VITE_PUBLIC_SITE_URL=https://<your-public-domain>`
+   - Shows Admin Sign In at `/`, serves `Disallow: /` in `robots.txt` + `noindex, nofollow, noarchive` meta tags, and omits `sitemap.xml`.
+3. **Render Backend `CORS_ORIGIN`:**
+   - Set comma-separated allowed origins including every active domain:
+     `https://weather-app-three-phi-74.vercel.app,https://weathernaik.vercel.app` (plus your new public domain once assigned).

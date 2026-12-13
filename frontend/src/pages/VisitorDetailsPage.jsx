@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import AdminSidebar from '../components/admin/AdminSidebar';
 import { useTheme } from '../hooks/useTheme';
+import { useDocumentMeta } from '../hooks/useDocumentMeta';
 import { logoutAdmin } from '../services/authApi';
 import { deleteVisitorRecord, fetchVisitorDetails } from '../services/adminApi';
 
@@ -51,6 +52,11 @@ function formatBatteryStatusText(battery) {
  */
 export default function VisitorDetailsPage({ admin }) {
   const { visitorId } = useParams();
+  useDocumentMeta({
+    title: `Visitor ${visitorId || ''} — Weather Admin`,
+    description: 'Private administrator visitor analytics record.',
+    noIndex: true,
+  });
   const { theme, toggleTheme } = useTheme();
   const navigate = useNavigate();
 
