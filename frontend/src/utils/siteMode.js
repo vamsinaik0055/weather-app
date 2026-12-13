@@ -1,4 +1,4 @@
-export const DEFAULT_PUBLIC_SITE_URL = 'https://weather-app-three-phi-74.vercel.app';
+export const DEFAULT_PUBLIC_SITE_URL = 'https://skyweather-naik.vercel.app';
 export const DEFAULT_ADMIN_SITE_URL = 'https://weathernaik.vercel.app';
 
 export const DEFAULT_PUBLIC_HOSTS = [
@@ -25,13 +25,13 @@ function parseHostList(raw, fallback) {
   return parsed.length > 0 ? parsed : fallback;
 }
 
-function readViteEnv() {
-  try {
-    return import.meta?.env || {};
-  } catch {
-    return {};
-  }
-}
+// Direct static property accesses allow Vite to inline VITE_* values at build time,
+// while the guard keeps Node unit tests working when import.meta.env is undefined.
+const HAS_VITE_ENV = typeof import.meta !== 'undefined' && Boolean(import.meta.env);
+const BUILD_SITE_MODE = HAS_VITE_ENV ? import.meta.env.VITE_SITE_MODE : '';
+const BUILD_PUBLIC_SITE_URL = HAS_VITE_ENV ? import.meta.env.VITE_PUBLIC_SITE_URL : '';
+const BUILD_PUBLIC_HOSTS = HAS_VITE_ENV ? import.meta.env.VITE_PUBLIC_HOSTS : '';
+const BUILD_ADMIN_HOSTS = HAS_VITE_ENV ? import.meta.env.VITE_ADMIN_HOSTS : '';
 
 export function normalizeHostname(hostname = '') {
   return String(hostname)
@@ -80,19 +80,17 @@ export function resolveSiteMode({
 }
 
 export function getSiteMode() {
-  const env = readViteEnv();
   const hostname = typeof window !== 'undefined' ? window.location.hostname : '';
   return resolveSiteMode({
-    envMode: env.VITE_SITE_MODE,
+    envMode: BUILD_SITE_MODE,
     hostname,
-    publicHosts: parseHostList(env.VITE_PUBLIC_HOSTS, DEFAULT_PUBLIC_HOSTS),
-    adminHosts: parseHostList(env.VITE_ADMIN_HOSTS, DEFAULT_ADMIN_HOSTS),
+    publicHosts: parseHostList(BUILD_PUBLIC_HOSTS, DEFAULT_PUBLIC_HOSTS),
+    adminHosts: parseHostList(BUILD_ADMIN_HOSTS, DEFAULT_ADMIN_HOSTS),
   });
 }
 
 export function getPublicSiteUrl() {
-  const env = readViteEnv();
-  const configured = String(env.VITE_PUBLIC_SITE_URL || '').trim().replace(/\/+$/, '');
+  const configured = String(BUILD_PUBLIC_SITE_URL || '').trim().replace(/\/+$/, '');
   if (configured) return configured;
 
   const mode = getSiteMode();
