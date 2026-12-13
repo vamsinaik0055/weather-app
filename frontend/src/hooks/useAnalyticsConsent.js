@@ -103,6 +103,7 @@ export function useAnalyticsConsent(locationStatus = 'unknown', resolvedLocation
     setVisitorId(nextVisitorId);
 
     try {
+      window.sessionStorage.removeItem('weather_last_loc_perm_sig');
       window.localStorage.setItem(CONSENT_KEY, nextStatus);
       if (nextVisitorId) {
         window.localStorage.setItem(VISITOR_ID_KEY, nextVisitorId);

@@ -36,6 +36,9 @@ function sanitizePermittedLocation(rawLocation, permissionStatus, now) {
   if (!Number.isFinite(lat) || !Number.isFinite(lon) || lat < -90 || lat > 90 || lon < -180 || lon > 180) {
     return null;
   }
+  const parsedTime = rawLocation.updatedAt ? new Date(rawLocation.updatedAt) : now;
+  const safeUpdatedAt = Number.isNaN(parsedTime.getTime()) ? now : parsedTime;
+
   return {
     latitude: Math.round(lat * 100000) / 100000,
     longitude: Math.round(lon * 100000) / 100000,
@@ -43,7 +46,7 @@ function sanitizePermittedLocation(rawLocation, permissionStatus, now) {
     city: rawLocation.city ? String(rawLocation.city).trim().slice(0, 100) : '',
     state: rawLocation.state ? String(rawLocation.state).trim().slice(0, 100) : '',
     country: rawLocation.country ? String(rawLocation.country).trim().slice(0, 100) : '',
-    updatedAt: now,
+    updatedAt: safeUpdatedAt,
   };
 }
 

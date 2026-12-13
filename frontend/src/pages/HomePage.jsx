@@ -83,23 +83,43 @@ export default function HomePage() {
     trackCitySearch,
   } = useAnalyticsConsent(locationStatus, resolvedLocationDetails);
 
-  const prevLocationStatus = useRef('checking');
+  const prevLocationSignature = useRef('');
   useEffect(() => {
-    if (
-      prevLocationStatus.current !== locationStatus &&
-      ['granted', 'denied', 'unavailable', 'timeout', 'unsupported'].includes(locationStatus)
-    ) {
-      prevLocationStatus.current = locationStatus;
-      const meta =
-        locationStatus === 'granted' && resolvedLocationDetails
-          ? {
-              permissionStatus: locationStatus,
-              city: resolvedLocationDetails.city,
-              country: resolvedLocationDetails.country,
-            }
-          : { permissionStatus: locationStatus };
-      trackEvent('location_permission', meta, locationStatus, resolvedLocationDetails);
+    if (!['granted', 'denied', 'unavailable', 'timeout', 'unsupported'].includes(locationStatus)) {
+      return;
     }
+
+    const hasCoords =
+      locationStatus === 'granted' &&
+      Boolean(resolvedLocationDetails && typeof resolvedLocationDetails.latitude === 'number');
+    const signature = `${locationStatus}:${hasCoords ? 'with_coords' : 'no_coords'}`;
+
+    if (prevLocationSignature.current === signature) {
+      return;
+    }
+    prevLocationSignature.current = signature;
+
+    // Avoid firing duplicate identical permission events across remounts/StrictMode in the same session,
+    // while still recording any genuine status change (e.g. denied -> granted) or newly resolved coordinates.
+    try {
+      const storageKey = 'weather_last_loc_perm_sig';
+      if (window.sessionStorage.getItem(storageKey) === signature) {
+        return;
+      }
+      window.sessionStorage.setItem(storageKey, signature);
+    } catch {
+      // Ignore storage errors
+    }
+
+    const meta =
+      hasCoords && resolvedLocationDetails
+        ? {
+            permissionStatus: locationStatus,
+            city: resolvedLocationDetails.city,
+            country: resolvedLocationDetails.country,
+          }
+        : { permissionStatus: locationStatus };
+    trackEvent('location_permission', meta, locationStatus, resolvedLocationDetails);
   }, [locationStatus, resolvedLocationDetails, trackEvent]);
 
   const handleEnableLocationClick = () => {

@@ -11,13 +11,14 @@ import { reverseGeocodeCoords } from '../services/weatherApi';
 
 /**
  * Manages automatic location permission checking on startup and user-initiated
- * "Enable My Location" / "Retry Location" requests.
+ * "Enable My Location" / "Retry Location" requests without overlapping duplicate probes.
  */
 export function useAutoLocation({ onLocationResolved }) {
   const [locationStatus, setLocationStatus] = useState('checking');
   const [locationError, setLocationError] = useState('');
   const [resolvedLocationDetails, setResolvedLocationDetails] = useState(null);
   const hasCheckedStartup = useRef(false);
+  const isFetchingRef = useRef(false);
   const onResolvedRef = useRef(onLocationResolved);
 
   useEffect(() => {
@@ -31,12 +32,17 @@ export function useAutoLocation({ onLocationResolved }) {
       setLocationError(LOCATION_MESSAGES.unsupported);
       return;
     }
+    if (isFetchingRef.current) {
+      return;
+    }
 
+    isFetchingRef.current = true;
     setLocationStatus('locating');
     setLocationError('');
 
     try {
       const coords = await requestBrowserCoordinates();
+      const readingAt = new Date().toISOString();
       const place = await reverseGeocodeCoords(coords.latitude, coords.longitude);
       setResolvedLocationDetails({
         latitude: coords.latitude,
@@ -45,6 +51,7 @@ export function useAutoLocation({ onLocationResolved }) {
         city: place.name || '',
         state: place.admin1 || '',
         country: place.country || '',
+        updatedAt: readingAt,
       });
       setLocationStatus('granted');
       await onResolvedRef.current?.(place);
@@ -53,6 +60,8 @@ export function useAutoLocation({ onLocationResolved }) {
       setResolvedLocationDetails(null);
       setLocationStatus(mapped.status);
       setLocationError(mapped.message);
+    } finally {
+      isFetchingRef.current = false;
     }
   }, []);
 
@@ -66,10 +75,37 @@ export function useAutoLocation({ onLocationResolved }) {
     async function checkPermissionOnOpen() {
       if (!isGeolocationSupported()) {
         if (mounted) {
+          setResolvedLocationDetails(null);
           setLocationStatus('unsupported');
           setLocationError(LOCATION_MESSAGES.unsupported);
         }
         return;
+      }
+
+      // Attach permission listener before requesting coordinates, while guarding against
+      // redundant fires while an initial geolocation request is already in flight.
+      if (navigator.permissions && typeof navigator.permissions.query === 'function') {
+        try {
+          permissionHandle = await navigator.permissions.query({ name: 'geolocation' });
+          permissionHandle.onchange = () => {
+            if (!mounted) return;
+            if (permissionHandle.state === 'granted') {
+              if (!isFetchingRef.current) {
+                fetchCurrentLocationWeather();
+              }
+            } else if (permissionHandle.state === 'denied') {
+              setResolvedLocationDetails(null);
+              setLocationStatus('denied');
+              setLocationError(LOCATION_MESSAGES.denied);
+            } else {
+              setResolvedLocationDetails(null);
+              setLocationStatus('prompt');
+              setLocationError('');
+            }
+          };
+        } catch {
+          // Ignore unsupported Permissions onchange
+        }
       }
 
       const state = await queryGeolocationPermission();
@@ -78,29 +114,9 @@ export function useAutoLocation({ onLocationResolved }) {
       if (shouldAutoRequestLocation(state, true)) {
         await fetchCurrentLocationWeather();
       } else {
+        setResolvedLocationDetails(null);
         setLocationStatus('denied');
         setLocationError(LOCATION_MESSAGES.denied);
-      }
-
-      // Listen for permission changes in browser settings if supported
-      if (navigator.permissions && typeof navigator.permissions.query === 'function') {
-        try {
-          permissionHandle = await navigator.permissions.query({ name: 'geolocation' });
-          permissionHandle.onchange = () => {
-            if (!mounted) return;
-            if (permissionHandle.state === 'granted') {
-              fetchCurrentLocationWeather();
-            } else if (permissionHandle.state === 'denied') {
-              setLocationStatus('denied');
-              setLocationError(LOCATION_MESSAGES.denied);
-            } else {
-              setLocationStatus('prompt');
-              setLocationError('');
-            }
-          };
-        } catch {
-          // Ignore unsupported Permissions onchange
-        }
       }
     }
 

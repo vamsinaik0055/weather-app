@@ -15,11 +15,13 @@ import {
 import { loginAdmin, logoutAdmin } from '../controllers/authController.js';
 import { requireAdminAuth } from '../middleware/authMiddleware.js';
 import { recordAnalyticsEvent } from '../controllers/analyticsController.js';
+import { saveConsentDecision } from '../controllers/consentController.js';
 import { recordWeatherSearch } from '../controllers/searchController.js';
 import { getAdminDashboardStats } from '../controllers/adminController.js';
 import {
   buildVisitorFilterQuery,
   exportVisitorsCsv,
+  getVisitorDetails,
   listVisitors,
   removeVisitorRecord,
   runRetentionCleanup,
@@ -813,6 +815,127 @@ describe('Admin Auth, Consent Gate, Dashboard Stats & Visitor Management', () =>
       ConsentRecord.distinct = origDistC;
       ConsentRecord.deleteMany = origDelC;
       AnalyticsEvent.deleteMany = origDelE;
+    }
+  });
+
+  it('deduplicates unchanged consent records, records transitions, and returns full visitor details', async () => {
+    const origFindOneC = ConsentRecord.findOne;
+    const origCreateC = ConsentRecord.create;
+    const origFindOneV = Visitor.findOne;
+    const origFindE = AnalyticsEvent.find;
+    const origFindC = ConsentRecord.find;
+
+    try {
+      let currentLatest = null;
+      let createCount = 0;
+
+      ConsentRecord.findOne = () => ({
+        sort: () => ({
+          lean: async () => currentLatest,
+        }),
+      });
+      ConsentRecord.create = async (doc) => {
+        createCount += 1;
+        currentLatest = doc;
+        return doc;
+      };
+
+      // First grant creates a new record (201)
+      const rFirstGrant = createMockRes();
+      await saveConsentDecision(
+        { body: { visitorId: 'v-consent-1', consentStatus: 'granted', policyVersion: '1.0' } },
+        rFirstGrant,
+        () => {}
+      );
+      assert.equal(rFirstGrant.code, 201);
+      assert.equal(rFirstGrant.body.deduplicated, false);
+      assert.equal(createCount, 1);
+
+      // Duplicate consecutive grant returns 200 without creating duplicate ConsentRecord
+      const rDupGrant = createMockRes();
+      await saveConsentDecision(
+        { body: { visitorId: 'v-consent-1', consentStatus: 'granted', policyVersion: '1.0' } },
+        rDupGrant,
+        () => {}
+      );
+      assert.equal(rDupGrant.code, 200);
+      assert.equal(rDupGrant.body.deduplicated, true);
+      assert.equal(createCount, 1);
+
+      // Transition to withdrawn creates a new ConsentRecord with withdrawalDate
+      const rWithdraw = createMockRes();
+      await saveConsentDecision(
+        { body: { visitorId: 'v-consent-1', consentStatus: 'withdrawn', policyVersion: '1.0' } },
+        rWithdraw,
+        () => {}
+      );
+      assert.equal(rWithdraw.code, 201);
+      assert.equal(rWithdraw.body.consent.consentStatus, 'withdrawn');
+      assert.ok(rWithdraw.body.consent.withdrawalDate);
+      assert.equal(createCount, 2);
+
+      // Verify getVisitorDetails returns collectionMode, location, battery, consentRecords, and events
+      Visitor.findOne = () => ({
+        select: () => ({
+          lean: async () => ({
+            visitorId: 'v-consent-1',
+            deviceCategory: 'Mobile',
+            browser: 'Chrome',
+            browserVersion: '131.0.0.0',
+            operatingSystem: 'Android',
+            screenResolution: '393x873',
+            browserLanguage: 'en-US',
+            deviceReadingAt: '2026-12-13T10:00:00.000Z',
+            locationPermissionStatus: 'granted',
+            location: {
+              latitude: 17.385,
+              longitude: 78.486,
+              city: 'Hyderabad',
+              state: 'Telangana',
+              country: 'India',
+              updatedAt: '2026-12-13T10:00:00.000Z',
+            },
+            battery: {
+              status: 'supported',
+              levelPercent: 88,
+              charging: false,
+              updatedAt: '2026-12-13T10:00:00.000Z',
+            },
+          }),
+        }),
+      });
+      AnalyticsEvent.find = () => ({
+        sort: () => ({
+          limit: () => ({
+            select: () => ({
+              lean: async () => [{ eventType: 'location_permission', eventDate: new Date(), metadata: { permissionStatus: 'granted' } }],
+            }),
+          }),
+        }),
+      });
+      ConsentRecord.find = () => ({
+        sort: () => ({
+          select: () => ({
+            lean: async () => [{ consentStatus: 'granted', policyVersion: '1.0', consentDate: new Date() }],
+          }),
+        }),
+      });
+
+      const rDetails = createMockRes();
+      await getVisitorDetails({ params: { visitorId: 'v-consent-1' } }, rDetails, () => {});
+      assert.equal(rDetails.code, 200);
+      assert.equal(rDetails.body.visitor.collectionMode, 'consented');
+      assert.equal(rDetails.body.visitor.browserVersion, '131.0.0.0');
+      assert.equal(rDetails.body.visitor.location.latitude, 17.385);
+      assert.equal(rDetails.body.visitor.battery.levelPercent, 88);
+      assert.equal(rDetails.body.consentRecords.length, 1);
+      assert.equal(rDetails.body.events.length, 1);
+    } finally {
+      ConsentRecord.findOne = origFindOneC;
+      ConsentRecord.create = origCreateC;
+      Visitor.findOne = origFindOneV;
+      AnalyticsEvent.find = origFindE;
+      ConsentRecord.find = origFindC;
     }
   });
 });

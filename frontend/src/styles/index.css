@@ -1410,6 +1410,24 @@ body {
   font-size: 0.92rem;
 }
 
+.privacy-toggle-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 14px;
+  font-size: 0.92rem;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.privacy-toggle-row input[type='checkbox'] {
+  margin-top: 3px;
+  width: 17px;
+  height: 17px;
+  accent-color: #38bdf8;
+  cursor: pointer;
+}
+
 .privacy-controls__buttons {
   display: flex;
   align-items: center;

@@ -32,7 +32,8 @@ function formatLocationStatusText(status) {
   const map = {
     granted: 'Granted',
     denied: 'Permission denied',
-    unavailable: 'Temporarily unavailable',
+    unavailable: 'Unavailable',
+    timeout: 'Unavailable',
     unsupported: 'Not supported by browser',
     prompt: 'Not yet granted (Prompt)',
     unknown: 'Not collected',
@@ -58,7 +59,7 @@ function formatDetailedField(value, hasConsent, fallbackIfUnknown = 'Not exposed
   }
   if (value === 'Unknown') return fallbackIfUnknown;
   if (value === 'Not supported') return 'Not supported by browser';
-  if (value === 'Unavailable') return 'Temporarily unavailable';
+  if (value === 'Unavailable') return 'Unavailable';
   return value;
 }
 
@@ -66,22 +67,22 @@ function formatBatteryDetails(battery, hasConsent) {
   if (!battery || battery.status === 'not_collected' || (!hasConsent && battery.status === 'unavailable')) {
     return {
       statusLabel: 'Not collected (Consent required)',
-      percentLabel: 'Not collected',
-      chargingLabel: 'Not collected',
-      timestampLabel: 'Not collected',
+      percentLabel: 'Not collected (Consent required)',
+      chargingLabel: 'Not collected (Consent required)',
+      timestampLabel: 'Not collected (Consent required)',
     };
   }
   if (battery.status === 'not_supported') {
     return {
       statusLabel: 'Not supported by browser',
-      percentLabel: 'Not supported',
-      chargingLabel: 'Not supported',
+      percentLabel: 'Not supported by browser',
+      chargingLabel: 'Not supported by browser',
       timestampLabel: battery.updatedAt ? formatTimestamp(battery.updatedAt) : '--',
     };
   }
   if (battery.status === 'unavailable') {
     return {
-      statusLabel: 'Temporarily unavailable',
+      statusLabel: 'Unavailable',
       percentLabel: 'Unavailable',
       chargingLabel: 'Unavailable',
       timestampLabel: battery.updatedAt ? formatTimestamp(battery.updatedAt) : '--',
@@ -94,15 +95,40 @@ function formatBatteryDetails(battery, hasConsent) {
       typeof battery.charging === 'boolean'
         ? battery.charging
           ? 'Charging'
-          : 'On battery'
+          : 'Not charging'
         : 'Unavailable',
     timestampLabel: battery.updatedAt ? formatTimestamp(battery.updatedAt) : '--',
   };
 }
 
+function summarizeConsent(consentRecords = [], hasConsent) {
+  const latest = consentRecords[0] || null;
+  if (!latest) {
+    return {
+      statusLabel: hasConsent ? 'Granted' : 'Not granted (Anonymous mode)',
+      timestampLabel: '--',
+      withdrawalLabel: 'Not applicable',
+    };
+  }
+
+  const statusMap = {
+    granted: 'Granted',
+    declined: 'Declined (Opted out)',
+    withdrawn: 'Withdrawn',
+  };
+
+  return {
+    statusLabel: statusMap[latest.consentStatus] || latest.consentStatus,
+    timestampLabel: formatTimestamp(latest.consentDate),
+    withdrawalLabel: latest.withdrawalDate
+      ? `Withdrawn (${formatTimestamp(latest.withdrawalDate)})`
+      : 'Active (Not withdrawn)',
+  };
+}
+
 /**
  * Protected Visitor Details Page (/admin/visitors/:visitorId).
- * Shows only lawfully collected, consented device metadata, consent records, and event timeline.
+ * Displays accurately categorized device, location, battery, consent, and event records.
  */
 export default function VisitorDetailsPage({ admin }) {
   const { visitorId } = useParams();
@@ -166,10 +192,26 @@ export default function VisitorDetailsPage({ admin }) {
   const consentRecords = details?.consentRecords || [];
   const hasConsent = isConsentedVisitor(visitor, consentRecords);
   const batteryDisplay = formatBatteryDetails(visitor?.battery, hasConsent);
+  const consentSummary = summarizeConsent(consentRecords, hasConsent);
   const browserDisplay =
     visitor?.browserVersion && visitor.browserVersion !== 'Not collected'
       ? `${visitor.browser} ${visitor.browserVersion}`
       : visitor?.browser || 'Unknown';
+  const hasCoordinates =
+    visitor?.locationPermissionStatus === 'granted' &&
+    typeof visitor?.location?.latitude === 'number' &&
+    typeof visitor?.location?.longitude === 'number';
+  const locFallback =
+    visitor?.locationPermissionStatus === 'denied'
+      ? 'Permission denied'
+      : visitor?.locationPermissionStatus === 'unsupported'
+        ? 'Not supported by browser'
+        : visitor?.locationPermissionStatus === 'unavailable' ||
+            visitor?.locationPermissionStatus === 'timeout'
+          ? 'Unavailable'
+          : !hasConsent
+            ? 'Not collected (Consent required)'
+            : 'Unavailable';
 
   return (
     <div className="app-shell">
@@ -226,10 +268,10 @@ export default function VisitorDetailsPage({ admin }) {
             </div>
           ) : visitor ? (
             <>
-              <section className="glass-card section-card" aria-label="Visitor device profile">
+              <section className="glass-card section-card" aria-label="Device information">
                 <h2 className="section-card__title" style={{ marginBottom: '16px' }}>
                   <ShieldCheck size={20} aria-hidden="true" />
-                  <span>Permitted Device &amp; Session Summary</span>
+                  <span>Device Information</span>
                 </h2>
 
                 <div className="detail-grid">
@@ -244,15 +286,21 @@ export default function VisitorDetailsPage({ admin }) {
                   <div className="detail-item">
                     <span className="detail-item__label">Collection Mode</span>
                     <span className="detail-item__value">
-                      {hasConsent ? 'Consented (Detailed telemetry)' : 'Anonymous (Minimal mode)'}
+                      {hasConsent ? 'Consented (Detailed)' : 'Anonymous (Minimal)'}
                     </span>
                   </div>
                   <div className="detail-item">
-                    <span className="detail-item__label">Browser &amp; Version</span>
+                    <span className="detail-item__label">Device Collection Status</span>
+                    <span className="detail-item__value">
+                      {hasConsent ? 'Successfully collected' : 'Not collected (Consent required)'}
+                    </span>
+                  </div>
+                  <div className="detail-item">
+                    <span className="detail-item__label">Browser and Version</span>
                     <span className="detail-item__value">{browserDisplay}</span>
                   </div>
                   <div className="detail-item">
-                    <span className="detail-item__label">Operating System (Estimate)</span>
+                    <span className="detail-item__label">Operating System</span>
                     <span className="detail-item__value">
                       {formatDetailedField(visitor.operatingSystem, hasConsent)}
                     </span>
@@ -280,12 +328,6 @@ export default function VisitorDetailsPage({ admin }) {
                     </span>
                   </div>
                   <div className="detail-item">
-                    <span className="detail-item__label">Location Permission</span>
-                    <span className="detail-item__value">
-                      {formatLocationStatusText(visitor.locationPermissionStatus)}
-                    </span>
-                  </div>
-                  <div className="detail-item">
                     <span className="detail-item__label">First Visit</span>
                     <span className="detail-item__value">{formatTimestamp(visitor.firstVisit)}</span>
                   </div>
@@ -302,62 +344,58 @@ export default function VisitorDetailsPage({ admin }) {
                   <span>Location Details</span>
                 </h2>
 
-                {visitor.locationPermissionStatus === 'granted' &&
-                typeof visitor.location?.latitude === 'number' ? (
-                  <div className="detail-grid">
-                    <div className="detail-item">
-                      <span className="detail-item__label">Status</span>
-                      <span className="detail-item__value">
-                        {formatLocationStatusText(visitor.locationPermissionStatus)}
-                      </span>
-                    </div>
-                    <div className="detail-item">
-                      <span className="detail-item__label">Address / Area</span>
-                      <span className="detail-item__value">
-                        {visitor.location.address || 'Unavailable'}
-                      </span>
-                    </div>
-                    <div className="detail-item">
-                      <span className="detail-item__label">City</span>
-                      <span className="detail-item__value">
-                        {visitor.location.city || 'Unavailable'}
-                      </span>
-                    </div>
-                    <div className="detail-item">
-                      <span className="detail-item__label">State / Region</span>
-                      <span className="detail-item__value">
-                        {visitor.location.state || 'Unavailable'}
-                      </span>
-                    </div>
-                    <div className="detail-item">
-                      <span className="detail-item__label">Country</span>
-                      <span className="detail-item__value">
-                        {visitor.location.country || 'Unavailable'}
-                      </span>
-                    </div>
-                    <div className="detail-item">
-                      <span className="detail-item__label">Coordinates (Lat, Lon)</span>
-                      <span className="detail-item__value mono-cell">
-                        {visitor.location.latitude}, {visitor.location.longitude}
-                      </span>
-                    </div>
-                    <div className="detail-item">
-                      <span className="detail-item__label">Location Updated</span>
-                      <span className="detail-item__value">
-                        {formatTimestamp(visitor.location.updatedAt)}
-                      </span>
-                    </div>
+                <div className="detail-grid">
+                  <div className="detail-item">
+                    <span className="detail-item__label">Location Permission</span>
+                    <span className="detail-item__value">
+                      {formatLocationStatusText(visitor.locationPermissionStatus)}
+                    </span>
                   </div>
-                ) : (
-                  <p className="hero-card__summary">
-                    Location status: <strong>{formatLocationStatusText(visitor.locationPermissionStatus)}</strong>.{' '}
-                    {visitor.locationPermissionStatus === 'granted' && !hasConsent
-                      ? 'Browser location was used for weather only; coordinates and address were not collected because detailed analytics consent was not granted.'
-                      : visitor.locationPermissionStatus === 'granted'
-                        ? 'Detailed location details were not recorded for this legacy visit.'
-                        : 'Coordinates and address details are only collected when both browser location permission and detailed analytics consent are granted.'}
-                  </p>
-                )}
+                  <div className="detail-item">
+                    <span className="detail-item__label">Latitude</span>
+                    <span className="detail-item__value mono-cell">
+                      {hasCoordinates ? visitor.location.latitude : locFallback}
+                    </span>
+                  </div>
+                  <div className="detail-item">
+                    <span className="detail-item__label">Longitude</span>
+                    <span className="detail-item__value mono-cell">
+                      {hasCoordinates ? visitor.location.longitude : locFallback}
+                    </span>
+                  </div>
+                  <div className="detail-item">
+                    <span className="detail-item__label">City</span>
+                    <span className="detail-item__value">
+                      {hasCoordinates ? visitor.location.city || 'Unavailable' : locFallback}
+                    </span>
+                  </div>
+                  <div className="detail-item">
+                    <span className="detail-item__label">State</span>
+                    <span className="detail-item__value">
+                      {hasCoordinates ? visitor.location.state || 'Unavailable' : locFallback}
+                    </span>
+                  </div>
+                  <div className="detail-item">
+                    <span className="detail-item__label">Country</span>
+                    <span className="detail-item__value">
+                      {hasCoordinates ? visitor.location.country || 'Unavailable' : locFallback}
+                    </span>
+                  </div>
+                  <div className="detail-item">
+                    <span className="detail-item__label">Address / Area</span>
+                    <span className="detail-item__value">
+                      {hasCoordinates ? visitor.location.address || 'Unavailable' : locFallback}
+                    </span>
+                  </div>
+                  <div className="detail-item">
+                    <span className="detail-item__label">Location Reading Timestamp</span>
+                    <span className="detail-item__value">
+                      {hasCoordinates
+                        ? formatTimestamp(visitor.location.updatedAt)
+                        : locFallback}
+                    </span>
+                  </div>
+                </div>
               </section>
 
               <section className="glass-card section-card" aria-label="Battery information">
@@ -386,13 +424,35 @@ export default function VisitorDetailsPage({ admin }) {
                 </div>
               </section>
 
-              <section className="glass-card section-card" aria-label="Consent history">
+              <section className="glass-card section-card" aria-label="Consent information">
                 <h2 className="section-card__title" style={{ marginBottom: '14px' }}>
                   <ShieldCheck size={20} aria-hidden="true" />
-                  <span>Consent Records ({consentRecords.length})</span>
+                  <span>Consent Information</span>
                 </h2>
+
+                <div className="detail-grid" style={{ marginBottom: '18px' }}>
+                  <div className="detail-item">
+                    <span className="detail-item__label">Consent Status</span>
+                    <span className="detail-item__value">{consentSummary.statusLabel}</span>
+                  </div>
+                  <div className="detail-item">
+                    <span className="detail-item__label">Consent Timestamp</span>
+                    <span className="detail-item__value">{consentSummary.timestampLabel}</span>
+                  </div>
+                  <div className="detail-item">
+                    <span className="detail-item__label">Withdrawal Status</span>
+                    <span className="detail-item__value">{consentSummary.withdrawalLabel}</span>
+                  </div>
+                  <div className="detail-item">
+                    <span className="detail-item__label">Consent Records</span>
+                    <span className="detail-item__value">{consentRecords.length}</span>
+                  </div>
+                </div>
+
                 {consentRecords.length === 0 ? (
-                  <p className="hero-card__summary">No consent records found.</p>
+                  <p className="hero-card__summary">
+                    No explicit consent records stored (visitor is in default anonymous mode).
+                  </p>
                 ) : (
                   <div className="table-scroll">
                     <table className="admin-table">

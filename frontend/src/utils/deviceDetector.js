@@ -171,6 +171,7 @@ export function collectPermittedDeviceInfo(
       city: locationDetails.city || locationDetails.name || '',
       state: locationDetails.state || locationDetails.admin1 || '',
       country: locationDetails.country || '',
+      updatedAt: locationDetails.updatedAt || readingTimestamp,
     };
   }
 

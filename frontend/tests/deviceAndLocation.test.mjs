@@ -109,6 +109,7 @@ describe('deviceDetector location and battery privacy helpers', () => {
       city: 'Hyderabad',
       state: 'Telangana',
       country: 'India',
+      updatedAt: '2026-12-13T10:00:00.000Z',
     };
 
     const grantedInfo = collectPermittedDeviceInfo('granted', {

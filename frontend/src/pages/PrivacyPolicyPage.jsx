@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, CheckCircle2, Shield, Trash2 } from 'lucide-react';
+import { ArrowLeft, Shield, Trash2 } from 'lucide-react';
 import { useTheme } from '../hooks/useTheme';
 import { useAnalyticsConsent } from '../hooks/useAnalyticsConsent';
 import { useDocumentMeta } from '../hooks/useDocumentMeta';
@@ -9,14 +9,16 @@ import { reverseGeocodeCoords } from '../services/weatherApi';
 import { getPublicSiteUrl, getSiteMode } from '../utils/siteMode';
 
 /**
- * Dedicated Privacy Policy & Visitor Privacy Controls page (/privacy).
+ * Dedicated Privacy Policy & Visitor Privacy Preferences page (/privacy).
+ * Keeps the public website free from analytics popups or promotional activation banners,
+ * while providing transparent privacy disclosures and valid consent/withdrawal controls.
  */
 export default function PrivacyPolicyPage() {
   useTheme();
   useDocumentMeta({
     title: 'Privacy Policy — Weather',
     description:
-      'Transparent privacy policy explaining browser location permission, optional analytics consent, battery status handling, and data deletion.',
+      'Transparent privacy policy explaining browser location permission, privacy-friendly analytics, battery status handling, and data deletion.',
     canonicalPath: '/privacy',
   });
   const siteMode = getSiteMode();
@@ -29,52 +31,71 @@ export default function PrivacyPolicyPage() {
     declineConsent,
     withdrawConsent,
   } = useAnalyticsConsent();
-  const [actionMessage, setActionMessage] = useState('');
+  const [preferenceNote, setPreferenceNote] = useState('');
+  const [isUpdatingPref, setIsUpdatingPref] = useState(false);
 
-  const handleGrant = async () => {
-    let geoStatus;
-    let geoDetails;
+  const handleDetailedPreferenceToggle = async (event) => {
+    const wantsDetailed = event.target.checked;
+    setIsUpdatingPref(true);
+    setPreferenceNote('');
 
     try {
-      const permission = await queryGeolocationPermission();
-      if (permission === 'granted') {
-        geoStatus = 'granted';
-        const coords = await requestBrowserCoordinates();
-        const place = await reverseGeocodeCoords(coords.latitude, coords.longitude);
-        geoDetails = {
-          latitude: coords.latitude,
-          longitude: coords.longitude,
-          address: place.address || '',
-          city: place.name || '',
-          state: place.admin1 || '',
-          country: place.country || '',
-        };
-      } else if (permission === 'denied' || permission === 'prompt') {
-        geoStatus = permission;
+      if (!wantsDetailed) {
+        await withdrawConsent({ deleteData: false });
+        setPreferenceNote('Privacy preference saved: detailed collection stopped.');
+        return;
       }
-    } catch {
-      // Proceed with detailed device & battery collection even if location lookup fails
-    }
 
-    await grantConsent({ locationStatus: geoStatus, locationDetails: geoDetails });
-    setActionMessage('Detailed optional analytics consent has been enabled.');
+      let geoStatus;
+      let geoDetails;
+      try {
+        const permission = await queryGeolocationPermission();
+        if (permission === 'granted') {
+          geoStatus = 'granted';
+          const coords = await requestBrowserCoordinates();
+          const readingAt = new Date().toISOString();
+          const place = await reverseGeocodeCoords(coords.latitude, coords.longitude);
+          geoDetails = {
+            latitude: coords.latitude,
+            longitude: coords.longitude,
+            address: place.address || '',
+            city: place.name || '',
+            state: place.admin1 || '',
+            country: place.country || '',
+            updatedAt: readingAt,
+          };
+        } else if (permission === 'denied' || permission === 'prompt') {
+          geoStatus = permission;
+        }
+      } catch {
+        // Continue with device & battery check if location lookup is unavailable
+      }
+
+      await grantConsent({ locationStatus: geoStatus, locationDetails: geoDetails });
+      setPreferenceNote('Privacy preference saved.');
+    } finally {
+      setIsUpdatingPref(false);
+    }
   };
 
   const handleOptOut = async () => {
-    await declineConsent();
-    setActionMessage('Analytics have been disabled. Weather continues to work normally.');
-  };
-
-  const handleWithdraw = async () => {
-    await withdrawConsent({ deleteData: false });
-    setActionMessage('Your consent has been withdrawn. No further analytics will be sent.');
+    setIsUpdatingPref(true);
+    try {
+      await declineConsent();
+      setPreferenceNote('Privacy preference saved: analytics disabled.');
+    } finally {
+      setIsUpdatingPref(false);
+    }
   };
 
   const handleDeleteData = async () => {
-    await withdrawConsent({ deleteData: true });
-    setActionMessage(
-      'Your analytics consent was withdrawn and any stored analytics records for your Visitor ID were requested for deletion.'
-    );
+    setIsUpdatingPref(true);
+    try {
+      await withdrawConsent({ deleteData: true });
+      setPreferenceNote('Stored analytics records associated with your browser ID were deleted.');
+    } finally {
+      setIsUpdatingPref(false);
+    }
   };
 
   return (
@@ -117,102 +138,110 @@ export default function PrivacyPolicyPage() {
             <section className="privacy-section">
               <h2>1. How Location Permission Works</h2>
               <p>
-                When you click <strong>Enable My Location</strong>, your browser asks for your
-                permission to share your coordinates solely to look up your local weather forecast.
-                If you decline, you can always search for any city manually. Weather never bypasses
-                browser permissions. Only if you grant <strong>both</strong> browser location
-                permission and optional analytics consent do we save your permitted location
-                (coordinates and reverse-geocoded city, state, country, and area address) in our
-                private owner-only database—never exposed publicly.
+                Weather uses your browser&rsquo;s geolocation permission solely to show local
+                forecasts for your area. If you decline, you can always search for any city
+                manually. Weather never bypasses browser permissions. Precise location details
+                (coordinates and reverse-geocoded city, state, country, and area address) are saved
+                in our private owner-only database only when both browser location permission and
+                your detailed diagnostic privacy preference below are granted.
               </p>
             </section>
 
             <section className="privacy-section">
-              <h2>2. Privacy-Friendly Analytics &amp; Optional Details</h2>
+              <h2>2. Privacy-Friendly Analytics &amp; Diagnostic Data</h2>
               <p>
-                Weather loads immediately without any blocking analytics popup. Where legally
-                permitted (and unless you enable Do Not Track, Global Privacy Control, or opt out
-                below), we use minimal anonymous usage metrics (device category, browser family,
-                and searched city names) to keep Weather fast and reliable—<strong>without</strong>{' '}
-                collecting GPS coordinates, battery level, screen size, or OS details.
+                Weather loads immediately without popups. Where legally permitted (and unless Do
+                Not Track, Global Privacy Control, or an opt-out preference is active), we collect
+                minimal anonymous metrics (device category, browser family, and searched city
+                names) without GPS coordinates, battery level, screen size, or OS details.
               </p>
               <p style={{ marginTop: '10px' }}>
-                Only when you explicitly grant detailed consent below do we also record:
+                Only when you opt in below do we also record:
               </p>
               <ul>
-                <li>A random Visitor ID generated in your browser</li>
-                <li>Estimated operating system, screen resolution, language, and referring site</li>
+                <li>A random browser-generated Visitor ID</li>
+                <li>Browser version, estimated operating system, screen resolution, and language</li>
                 <li>
                   Optional battery percentage and charging state (with timestamp) only if your
                   browser supports the Battery Status API (otherwise recorded as &ldquo;Not
-                  supported&rdquo; or &ldquo;Unavailable&rdquo;)
+                  supported by browser&rdquo; or &ldquo;Unavailable&rdquo;)
                 </li>
                 <li>
-                  Permitted location details only when you explicitly grant browser location
-                  permission
+                  Permitted location coordinates and city/state/country when browser location
+                  permission is also granted
                 </li>
               </ul>
               <p>
                 We <strong>never</strong> collect passwords, contacts, files, messages, or exact
-                hardware phone models, and all weather features work normally even with analytics
-                completely disabled.
+                hardware phone models, and all weather features work normally with analytics
+                disabled.
               </p>
             </section>
 
             <section className="privacy-section">
               <h2>3. Third-Party Weather Services</h2>
               <p>
-                City search and weather forecasts use the Open-Meteo API. When you use browser
-                location for weather, your coordinates are sent directly from your browser to
+                City search and weather forecasts use the Open-Meteo API. When browser location is
+                used for weather, your coordinates are sent directly from your browser to
                 BigDataCloud (reverse geocoding to identify your city) and Open-Meteo (forecast
                 data).
               </p>
             </section>
 
             <section className="privacy-section">
-              <h2>4. Data Retention &amp; Your Controls</h2>
+              <h2>4. Data Retention &amp; Privacy Preferences</h2>
               <p>
-                Consented visitor analytics are retained for up to 90 days before automatic cleanup.
-                You can withdraw consent or delete your analytics records at any time below.
+                Analytics records are retained for up to 90 days before automatic cleanup. You can
+                adjust your preference or delete stored records at any time below.
               </p>
 
               <div className="privacy-controls">
                 <p className="privacy-controls__status">
-                  Active Analytics Mode:{' '}
-                  <strong>{analyticsPolicy.toUpperCase()}</strong> (Consent Status:{' '}
-                  <strong>{consentStatus.toUpperCase()}</strong>)
-                  {visitorId ? ` (Visitor ID: ${visitorId.slice(0, 8)}...)` : ''}
+                  Current Preference:{' '}
+                  <strong>{analyticsPolicy.toUpperCase()}</strong> ({consentStatus.toUpperCase()})
+                  {visitorId ? ` • ID: ${visitorId.slice(0, 8)}...` : ''}
                 </p>
 
+                <label className="privacy-toggle-row">
+                  <input
+                    type="checkbox"
+                    checked={consentStatus === 'granted'}
+                    disabled={isUpdatingPref}
+                    onChange={handleDetailedPreferenceToggle}
+                  />
+                  <span>
+                    Include detailed device diagnostics, supported battery status, and permitted
+                    location details
+                  </span>
+                </label>
+
                 <div className="privacy-controls__buttons">
-                  {consentStatus !== 'granted' ? (
-                    <>
-                      <button type="button" className="btn-pill btn-pill--primary" onClick={handleGrant}>
-                        <CheckCircle2 size={16} aria-hidden="true" />
-                        <span>Enable Detailed Analytics</span>
-                      </button>
-                      {analyticsPolicy !== 'disabled' && (
-                        <button type="button" className="btn-pill" onClick={handleOptOut}>
-                          Opt Out of Analytics
-                        </button>
-                      )}
-                    </>
-                  ) : (
-                    <button type="button" className="btn-pill" onClick={handleWithdraw}>
-                      Withdraw Consent
+                  {analyticsPolicy !== 'disabled' && (
+                    <button
+                      type="button"
+                      className="btn-pill"
+                      disabled={isUpdatingPref}
+                      onClick={handleOptOut}
+                    >
+                      Opt Out of All Analytics
                     </button>
                   )}
 
-                  <button type="button" className="btn-pill" onClick={handleDeleteData}>
+                  <button
+                    type="button"
+                    className="btn-pill"
+                    disabled={isUpdatingPref}
+                    onClick={handleDeleteData}
+                  >
                     <Trash2 size={16} aria-hidden="true" />
-                    <span>Delete My Analytics Data</span>
+                    <span>Delete Stored Data</span>
                   </button>
                 </div>
 
-                {actionMessage && (
-                  <div className="inline-feedback" role="status" style={{ marginTop: '12px', marginBottom: 0 }}>
-                    <span>{actionMessage}</span>
-                  </div>
+                {preferenceNote && (
+                  <p className="hero-card__summary" role="status" style={{ marginTop: '10px', marginBottom: 0 }}>
+                    {preferenceNote}
+                  </p>
                 )}
               </div>
             </section>

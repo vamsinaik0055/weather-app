@@ -4,9 +4,29 @@ import { asyncHandler } from '../utils/asyncHandler.js';
 
 /**
  * Records a visitor's analytics consent decision (granted, declined, or withdrawn).
+ * Avoids creating duplicate consecutive rows when status and policyVersion are unchanged.
  */
 export const saveConsentDecision = asyncHandler(async (req, res) => {
   const { visitorId, consentStatus, policyVersion = '1.0' } = req.body;
+
+  const latest = await ConsentRecord.findOne({ visitorId })
+    .sort({ consentDate: -1 })
+    .lean();
+
+  if (latest && latest.consentStatus === consentStatus && latest.policyVersion === policyVersion) {
+    return res.status(200).json({
+      success: true,
+      deduplicated: true,
+      message: `Consent status "${consentStatus}" is already active.`,
+      consent: {
+        visitorId: latest.visitorId,
+        consentStatus: latest.consentStatus,
+        policyVersion: latest.policyVersion,
+        consentDate: latest.consentDate,
+        withdrawalDate: latest.withdrawalDate,
+      },
+    });
+  }
 
   const record = await ConsentRecord.create({
     visitorId,
@@ -16,8 +36,9 @@ export const saveConsentDecision = asyncHandler(async (req, res) => {
     withdrawalDate: consentStatus === 'withdrawn' ? new Date() : null,
   });
 
-  res.status(201).json({
+  return res.status(201).json({
     success: true,
+    deduplicated: false,
     message: `Consent status "${consentStatus}" recorded.`,
     consent: {
       visitorId: record.visitorId,
