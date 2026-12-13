@@ -151,13 +151,17 @@ export default function PrivacyPolicyPage() {
             <section className="privacy-section">
               <h2>2. Privacy-Friendly Analytics &amp; Diagnostic Data</h2>
               <p>
-                Weather loads immediately without popups. Where legally permitted (and unless Do
-                Not Track, Global Privacy Control, or an opt-out preference is active), we collect
-                minimal anonymous metrics (device category, browser family, and searched city
-                names) without GPS coordinates, battery level, screen size, or OS details.
+                Weather always loads immediately so you can view forecasts without interruption,
+                and displays a clear <strong>Allow Detailed Analytics</strong> /{' '}
+                <strong>Decline</strong> notice at the bottom of the homepage on your first visit.
+                Where legally permitted (and unless Do Not Track, Global Privacy Control, or an
+                opt-out preference is active), we collect minimal anonymous metrics (device
+                category, browser family, and searched city names) without GPS coordinates, battery
+                level, screen size, or OS details.
               </p>
               <p style={{ marginTop: '10px' }}>
-                Only when you opt in below do we also record:
+                Only when you click <strong>Allow Detailed Analytics</strong> or opt in below do we
+                also record:
               </p>
               <ul>
                 <li>A random browser-generated Visitor ID</li>
