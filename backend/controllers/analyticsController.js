@@ -1,6 +1,31 @@
 import { AnalyticsEvent, ConsentRecord, Visitor } from '../models/index.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 
+const ALLOWED_LOCATION_STATUSES = new Set([
+  'granted',
+  'prompt',
+  'denied',
+  'unavailable',
+  'unsupported',
+  'unknown',
+]);
+
+const ALLOWED_DEVICE_CATEGORIES = new Set(['Mobile', 'Tablet', 'Desktop', 'Unknown']);
+
+function normalizeLocationStatus(status) {
+  if (typeof status === 'string' && ALLOWED_LOCATION_STATUSES.has(status)) {
+    return status;
+  }
+  return 'unknown';
+}
+
+function normalizeDeviceCategory(category) {
+  if (typeof category === 'string' && ALLOWED_DEVICE_CATEGORIES.has(category)) {
+    return category;
+  }
+  return 'Unknown';
+}
+
 const ALLOWED_METADATA_KEYS = [
   'city',
   'country',
@@ -55,7 +80,9 @@ export const recordAnalyticsEvent = asyncHandler(async (req, res) => {
     lastVisit: now,
   };
 
-  if (deviceInfo.deviceCategory) safeDeviceUpdate.deviceCategory = deviceInfo.deviceCategory;
+  if (deviceInfo.deviceCategory) {
+    safeDeviceUpdate.deviceCategory = normalizeDeviceCategory(deviceInfo.deviceCategory);
+  }
   if (deviceInfo.browser) safeDeviceUpdate.browser = String(deviceInfo.browser).slice(0, 60);
   if (deviceInfo.operatingSystem) {
     safeDeviceUpdate.operatingSystem = String(deviceInfo.operatingSystem).slice(0, 60);
@@ -67,7 +94,9 @@ export const recordAnalyticsEvent = asyncHandler(async (req, res) => {
     safeDeviceUpdate.browserLanguage = String(deviceInfo.browserLanguage).slice(0, 32);
   }
   if (deviceInfo.locationPermissionStatus) {
-    safeDeviceUpdate.locationPermissionStatus = deviceInfo.locationPermissionStatus;
+    safeDeviceUpdate.locationPermissionStatus = normalizeLocationStatus(
+      deviceInfo.locationPermissionStatus
+    );
   }
 
   await Visitor.findOneAndUpdate(

@@ -44,7 +44,22 @@ export function estimateOperatingSystem(userAgent = '') {
   return 'Unknown';
 }
 
+const VALID_LOCATION_STATUSES = new Set([
+  'granted',
+  'prompt',
+  'denied',
+  'unavailable',
+  'unsupported',
+  'unknown',
+]);
+
+export function normalizeLocationPermissionStatus(status) {
+  return VALID_LOCATION_STATUSES.has(status) ? status : 'unknown';
+}
+
 export function collectPermittedDeviceInfo(locationPermissionStatus = 'unknown') {
+  const safeLocationStatus = normalizeLocationPermissionStatus(locationPermissionStatus);
+
   if (typeof window === 'undefined' || typeof navigator === 'undefined') {
     return {
       deviceCategory: 'Unknown',
@@ -52,7 +67,7 @@ export function collectPermittedDeviceInfo(locationPermissionStatus = 'unknown')
       operatingSystem: 'Unknown',
       screenResolution: 'Not supported',
       browserLanguage: 'Unknown',
-      locationPermissionStatus,
+      locationPermissionStatus: safeLocationStatus,
     };
   }
 
@@ -67,7 +82,7 @@ export function collectPermittedDeviceInfo(locationPermissionStatus = 'unknown')
     operatingSystem: estimateOperatingSystem(ua),
     screenResolution: width && height ? `${width}x${height}` : 'Not supported',
     browserLanguage: navigator.language || 'Unknown',
-    locationPermissionStatus,
+    locationPermissionStatus: safeLocationStatus,
   };
 }
 

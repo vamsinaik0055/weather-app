@@ -1,20 +1,56 @@
 const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api';
+const RETRY_DELAYS_MS = [1500, 3500];
 
-async function safePost(path, payload) {
-  try {
-    const response = await fetch(`${API_BASE}${path}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    return response.ok;
-  } catch {
-    // Analytics must never interrupt or crash the public weather experience
-    return false;
-  }
+function wait(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-export async function sendConsentDecision({ visitorId, consentStatus, policyVersion = '1.0' }) {
+function isRetryableStatus(status) {
+  return status === 502 || status === 503 || status === 504;
+}
+
+/**
+ * Sends a POST request with retry support for sleeping/cold-starting backend instances.
+ * Never throws so analytics never disrupts the public weather UI.
+ */
+async function safePost(path, payload) {
+  for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt += 1) {
+    try {
+      const response = await fetch(`${API_BASE}${path}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+
+      let data = null;
+      try {
+        data = await response.json();
+      } catch {
+        data = null;
+      }
+
+      if (response.ok) {
+        return { ok: true, status: response.status, data };
+      }
+
+      if (isRetryableStatus(response.status) && attempt < RETRY_DELAYS_MS.length) {
+        await wait(RETRY_DELAYS_MS[attempt]);
+        continue;
+      }
+
+      return { ok: false, status: response.status, data };
+    } catch {
+      if (attempt < RETRY_DELAYS_MS.length) {
+        await wait(RETRY_DELAYS_MS[attempt]);
+        continue;
+      }
+      return { ok: false, status: 0, data: null };
+    }
+  }
+  return { ok: false, status: 0, data: null };
+}
+
+export function sendConsentDecision({ visitorId, consentStatus, policyVersion = '1.0' }) {
   return safePost('/consent', { visitorId, consentStatus, policyVersion });
 }
 
@@ -29,7 +65,7 @@ export async function deleteAnalyticsProfile(visitorId) {
   }
 }
 
-export async function sendAnalyticsEvent({ visitorId, eventType, deviceInfo, metadata }) {
+export function sendAnalyticsEvent({ visitorId, eventType, deviceInfo, metadata }) {
   return safePost('/analytics/events', {
     visitorId,
     eventType,
@@ -38,7 +74,7 @@ export async function sendAnalyticsEvent({ visitorId, eventType, deviceInfo, met
   });
 }
 
-export async function sendWeatherSearchEvent({ visitorId, city, country }) {
+export function sendWeatherSearchEvent({ visitorId, city, country }) {
   return safePost('/weather-searches', {
     visitorId,
     city,

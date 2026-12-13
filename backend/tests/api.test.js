@@ -15,6 +15,7 @@ import {
 import { loginAdmin, logoutAdmin } from '../controllers/authController.js';
 import { requireAdminAuth } from '../middleware/authMiddleware.js';
 import { recordAnalyticsEvent } from '../controllers/analyticsController.js';
+import { recordWeatherSearch } from '../controllers/searchController.js';
 import { getAdminDashboardStats } from '../controllers/adminController.js';
 import {
   buildVisitorFilterQuery,
@@ -208,7 +209,11 @@ describe('Admin Auth, Consent Gate, Dashboard Stats & Visitor Management', () =>
         sort: () => ({ select: () => ({ lean: async () => ({ consentStatus: 'granted' }) }) }),
       });
       let savedMeta = null;
-      Visitor.findOneAndUpdate = async (_q, update) => update;
+      let savedDeviceUpdate = null;
+      Visitor.findOneAndUpdate = async (_q, update) => {
+        savedDeviceUpdate = update.$set;
+        return update;
+      };
       AnalyticsEvent.create = async (doc) => {
         savedMeta = doc.metadata;
         return { _id: 'e1', ...doc };
@@ -220,7 +225,11 @@ describe('Admin Auth, Consent Gate, Dashboard Stats & Visitor Management', () =>
           body: {
             visitorId: 'v1',
             eventType: 'city_search',
-            deviceInfo: { deviceCategory: 'Desktop', browser: 'Chrome' },
+            deviceInfo: {
+              deviceCategory: 'Desktop',
+              browser: 'Chrome',
+              locationPermissionStatus: 'checking',
+            },
             metadata: { city: 'Hyderabad', country: 'India', latitude: 17.38, password: 'bad' },
           },
         },
@@ -228,11 +237,50 @@ describe('Admin Auth, Consent Gate, Dashboard Stats & Visitor Management', () =>
         () => {}
       );
       assert.equal(rAllowed.code, 201);
+      assert.equal(savedDeviceUpdate.locationPermissionStatus, 'unknown');
       assert.deepEqual(savedMeta, { city: 'Hyderabad', country: 'India' });
+
+      // Verify normalized Visitor document passes Mongoose schema validation
+      const vDoc = new Visitor({ visitorId: 'v1', ...savedDeviceUpdate });
+      assert.equal(vDoc.validateSync(), undefined);
     } finally {
       ConsentRecord.findOne = origFindOne;
       Visitor.findOneAndUpdate = origUpsert;
       AnalyticsEvent.create = origCreate;
+    }
+  });
+
+  it('gates weather search logging behind analytics consent', async () => {
+    const origFindOne = ConsentRecord.findOne;
+    const origCreateSearch = WeatherSearch.create;
+
+    try {
+      ConsentRecord.findOne = () => ({
+        sort: () => ({ select: () => ({ lean: async () => null }) }),
+      });
+      const rBlocked = createMockRes();
+      await recordWeatherSearch(
+        { body: { visitorId: 'v1', city: 'Chennai', country: 'India' } },
+        rBlocked,
+        () => {}
+      );
+      assert.equal(rBlocked.code, 403);
+
+      ConsentRecord.findOne = () => ({
+        sort: () => ({ select: () => ({ lean: async () => ({ consentStatus: 'granted' }) }) }),
+      });
+      WeatherSearch.create = async (doc) => ({ searchId: 's-1', ...doc });
+      const rSaved = createMockRes();
+      await recordWeatherSearch(
+        { body: { visitorId: 'v1', city: 'Chennai', country: 'India' } },
+        rSaved,
+        () => {}
+      );
+      assert.equal(rSaved.code, 201);
+      assert.equal(rSaved.body.search.city, 'Chennai');
+    } finally {
+      ConsentRecord.findOne = origFindOne;
+      WeatherSearch.create = origCreateSearch;
     }
   });
 
