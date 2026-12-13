@@ -20,13 +20,14 @@ function setupBrowserEnv({ userAgent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64
 }
 
 describe('deviceDetector location and battery privacy helpers', () => {
-  it('returns not_supported when navigator.getBattery is absent', async () => {
+  it('returns not_supported with check timestamp when navigator.getBattery is absent', async () => {
     setupBrowserEnv({ getBattery: undefined });
     const { getOptionalBatteryStatus } = await import('../src/utils/deviceDetector.js');
     const result = await getOptionalBatteryStatus();
     assert.equal(result.status, 'not_supported');
     assert.equal(result.supported, false);
     assert.equal(result.levelPercent, null);
+    assert.ok(result.updatedAt);
   });
 
   it('returns supported reading with timestamp when navigator.getBattery resolves', async () => {
@@ -42,7 +43,7 @@ describe('deviceDetector location and battery privacy helpers', () => {
     assert.ok(result.updatedAt);
   });
 
-  it('returns unavailable when navigator.getBattery rejects', async () => {
+  it('returns unavailable with check timestamp when navigator.getBattery rejects', async () => {
     setupBrowserEnv({
       getBattery: async () => {
         throw new Error('Blocked by browser policy');
@@ -52,6 +53,48 @@ describe('deviceDetector location and battery privacy helpers', () => {
     const result = await getOptionalBatteryStatus();
     assert.equal(result.status, 'unavailable');
     assert.equal(result.levelPercent, null);
+    assert.ok(result.updatedAt);
+  });
+
+  it('detects browser name, version, OS across platforms, screen resolution, and language cleanly', async () => {
+    const { estimateBrowserInfo, estimateOperatingSystem, estimateDeviceCategory } = await import(
+      '../src/utils/deviceDetector.js'
+    );
+
+    assert.deepEqual(
+      estimateBrowserInfo('Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0 Safari/537.36'),
+      { name: 'Chrome', version: '131.0.0.0' }
+    );
+    assert.deepEqual(
+      estimateBrowserInfo('Mozilla/5.0 (Windows NT 10.0; Win64; x64) Edg/131.0.2903.51'),
+      { name: 'Edge', version: '131.0.2903.51' }
+    );
+    assert.deepEqual(
+      estimateBrowserInfo('Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0'),
+      { name: 'Firefox', version: '133.0' }
+    );
+    assert.deepEqual(
+      estimateBrowserInfo(
+        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Safari/605.1.15'
+      ),
+      { name: 'Safari', version: '18.2' }
+    );
+
+    assert.equal(estimateOperatingSystem('Mozilla/5.0 (Windows NT 10.0; Win64; x64)'), 'Windows');
+    assert.equal(estimateOperatingSystem('Mozilla/5.0 (Linux; Android 14; Pixel 8)'), 'Android');
+    assert.equal(estimateOperatingSystem('Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X)'), 'iOS');
+    assert.equal(
+      estimateOperatingSystem('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', { maxTouchPoints: 5 }),
+      'iOS'
+    );
+    assert.equal(estimateOperatingSystem('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)'), 'macOS');
+    assert.equal(estimateOperatingSystem('Mozilla/5.0 (X11; Linux x86_64)'), 'Linux');
+    assert.equal(estimateOperatingSystem('', { platformHint: 'Windows' }), 'Windows');
+    assert.equal(estimateOperatingSystem(''), 'Unknown');
+    assert.equal(
+      estimateDeviceCategory('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', 5, 1024),
+      'Tablet'
+    );
   });
 
   it('includes locationDetails only when locationPermissionStatus is granted', async () => {
@@ -73,7 +116,12 @@ describe('deviceDetector location and battery privacy helpers', () => {
       batteryInfo: { status: 'supported', levelPercent: 80, charging: false, updatedAt: '2026-12-13T10:00:00.000Z' },
     });
     assert.equal(grantedInfo.deviceCategory, 'Mobile');
+    assert.equal(grantedInfo.browser, 'Chrome');
+    assert.equal(grantedInfo.browserVersion, '130.0.0.0');
     assert.equal(grantedInfo.operatingSystem, 'Android');
+    assert.equal(grantedInfo.screenResolution, '1920x1080');
+    assert.equal(grantedInfo.browserLanguage, 'en-US');
+    assert.ok(grantedInfo.deviceReadingAt);
     assert.deepEqual(grantedInfo.location, loc);
     assert.equal(grantedInfo.battery.levelPercent, 80);
 

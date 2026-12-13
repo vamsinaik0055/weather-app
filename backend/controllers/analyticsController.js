@@ -52,29 +52,39 @@ function sanitizeBatteryInfo(rawBattery, now) {
     return null;
   }
   const status = rawBattery.status;
+  const parsedTime = rawBattery.updatedAt ? new Date(rawBattery.updatedAt) : now;
+  const safeUpdatedAt = Number.isNaN(parsedTime.getTime()) ? now : parsedTime;
+
   if (status === 'not_supported') {
     return {
       status: 'not_supported',
       levelPercent: null,
       charging: null,
-      updatedAt: now,
+      updatedAt: safeUpdatedAt,
+    };
+  }
+  if (status === 'not_collected') {
+    return {
+      status: 'not_collected',
+      levelPercent: null,
+      charging: null,
+      updatedAt: null,
     };
   }
   const level = Number(rawBattery.levelPercent);
   if (status === 'supported' && Number.isFinite(level) && level >= 0 && level <= 100) {
-    const parsedTime = rawBattery.updatedAt ? new Date(rawBattery.updatedAt) : now;
     return {
       status: 'supported',
       levelPercent: Math.round(level),
       charging: typeof rawBattery.charging === 'boolean' ? rawBattery.charging : null,
-      updatedAt: Number.isNaN(parsedTime.getTime()) ? now : parsedTime,
+      updatedAt: safeUpdatedAt,
     };
   }
   return {
     status: 'unavailable',
     levelPercent: null,
     charging: null,
-    updatedAt: now,
+    updatedAt: safeUpdatedAt,
   };
 }
 
@@ -175,6 +185,7 @@ export const recordAnalyticsEvent = asyncHandler(async (req, res) => {
   const now = new Date();
   const safeDeviceUpdate = {
     lastVisit: now,
+    collectionMode: permission.mode,
   };
 
   if (deviceInfo.deviceCategory) {
@@ -191,6 +202,9 @@ export const recordAnalyticsEvent = asyncHandler(async (req, res) => {
   }
 
   if (permission.mode === 'consented') {
+    if (deviceInfo.browserVersion) {
+      safeDeviceUpdate.browserVersion = String(deviceInfo.browserVersion).trim().slice(0, 32);
+    }
     if (deviceInfo.operatingSystem) {
       safeDeviceUpdate.operatingSystem = String(deviceInfo.operatingSystem).slice(0, 60);
     }
@@ -200,6 +214,10 @@ export const recordAnalyticsEvent = asyncHandler(async (req, res) => {
     if (deviceInfo.browserLanguage) {
       safeDeviceUpdate.browserLanguage = String(deviceInfo.browserLanguage).slice(0, 32);
     }
+    const parsedReadingAt = deviceInfo.deviceReadingAt ? new Date(deviceInfo.deviceReadingAt) : now;
+    safeDeviceUpdate.deviceReadingAt = Number.isNaN(parsedReadingAt.getTime())
+      ? now
+      : parsedReadingAt;
 
     const sanitizedLocation = sanitizePermittedLocation(
       deviceInfo.location,

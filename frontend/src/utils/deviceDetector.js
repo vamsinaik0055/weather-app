@@ -1,6 +1,6 @@
 /**
  * Non-invasive browser & device category estimator.
- * Estimates general category, browser, and OS using standard navigator properties.
+ * Estimates general category, browser name + version, and OS using standard navigator properties.
  * Never claims exact hardware phone models and never uses invasive fingerprinting.
  */
 
@@ -13,6 +13,9 @@ export function estimateDeviceCategory(userAgent = '', maxTouchPoints = 0, scree
   if (/mobi|iphone|ipod|android.*mobile|windows phone|blackberry/i.test(ua)) {
     return 'Mobile';
   }
+  if (maxTouchPoints > 1 && /macintosh/i.test(ua)) {
+    return 'Tablet';
+  }
   if (maxTouchPoints > 1 && screenWidth <= 1024 && screenWidth >= 600) {
     return 'Tablet';
   }
@@ -22,25 +25,49 @@ export function estimateDeviceCategory(userAgent = '', maxTouchPoints = 0, scree
   return userAgent ? 'Desktop' : 'Unknown';
 }
 
-export function estimateBrowserName(userAgent = '') {
-  const ua = userAgent;
-  if (!ua) return 'Unknown';
-  if (/Edg\//i.test(ua)) return 'Edge';
-  if (/OPR\//i.test(ua) || /Opera/i.test(ua)) return 'Opera';
-  if (/Firefox\//i.test(ua)) return 'Firefox';
-  if (/CriOS\//i.test(ua) || /Chrome\//i.test(ua)) return 'Chrome';
-  if (/Safari\//i.test(ua)) return 'Safari';
-  return 'Other';
+const BROWSER_MATCHERS = [
+  { name: 'Edge', pattern: /(?:EdgA?|EdgiOS)\/([\d.]+)/i },
+  { name: 'Opera', pattern: /(?:OPR|Opera)\/([\d.]+)/i },
+  { name: 'Samsung Internet', pattern: /SamsungBrowser\/([\d.]+)/i },
+  { name: 'Firefox', pattern: /(?:Firefox|FxiOS)\/([\d.]+)/i },
+  { name: 'Chrome', pattern: /(?:CriOS|Chrome)\/([\d.]+)/i },
+  { name: 'Safari', pattern: /Version\/([\d.]+).*Safari\//i },
+];
+
+export function estimateBrowserInfo(userAgent = '') {
+  const ua = String(userAgent || '');
+  if (!ua) return { name: 'Unknown', version: '' };
+
+  for (const matcher of BROWSER_MATCHERS) {
+    const match = ua.match(matcher.pattern);
+    if (match) {
+      return { name: matcher.name, version: match[1] || '' };
+    }
+  }
+  if (/Safari\//i.test(ua)) {
+    return { name: 'Safari', version: '' };
+  }
+  return { name: 'Other', version: '' };
 }
 
-export function estimateOperatingSystem(userAgent = '') {
-  const ua = userAgent;
-  if (!ua) return 'Unknown';
-  if (/Windows NT/i.test(ua)) return 'Windows';
-  if (/Android/i.test(ua)) return 'Android';
+export function estimateBrowserName(userAgent = '') {
+  return estimateBrowserInfo(userAgent).name;
+}
+
+export function estimateOperatingSystem(
+  userAgent = '',
+  { platformHint = '', maxTouchPoints = 0 } = {}
+) {
+  const ua = String(userAgent || '');
+  const hint = String(platformHint || '').trim();
+
+  if (/Windows NT/i.test(ua) || /^Windows$/i.test(hint)) return 'Windows';
+  if (/Android/i.test(ua) || /^Android$/i.test(hint)) return 'Android';
   if (/iPhone|iPad|iPod/i.test(ua)) return 'iOS';
-  if (/Mac OS X|Macintosh/i.test(ua)) return 'macOS';
-  if (/Linux/i.test(ua)) return 'Linux';
+  if (/Mac OS X|Macintosh/i.test(ua) && maxTouchPoints > 1) return 'iOS';
+  if (/Mac OS X|Macintosh/i.test(ua) || /^macOS$/i.test(hint)) return 'macOS';
+  if (/CrOS/i.test(ua) || /^Chrome\s?OS$/i.test(hint)) return 'ChromeOS';
+  if (/Linux/i.test(ua) || /^Linux$/i.test(hint)) return 'Linux';
   return 'Unknown';
 }
 
@@ -60,7 +87,7 @@ export function normalizeLocationPermissionStatus(status) {
 /**
  * Collects minimal, non-sensitive device info for default anonymous analytics
  * (device category, browser family, and permission outcome flag only).
- * Never reads battery, GPS coordinates, screen resolution, OS, or language.
+ * Never reads battery, browser version, GPS coordinates, screen resolution, OS, or language.
  */
 export function collectAnonymousDeviceInfo(locationPermissionStatus = 'unknown') {
   const safeLocationStatus = normalizeLocationPermissionStatus(locationPermissionStatus);
@@ -87,32 +114,49 @@ export function collectPermittedDeviceInfo(
   { locationDetails = null, batteryInfo = null } = {}
 ) {
   const safeLocationStatus = normalizeLocationPermissionStatus(locationPermissionStatus);
+  const readingTimestamp = new Date().toISOString();
 
-  const baseInfo =
-    typeof window === 'undefined' || typeof navigator === 'undefined'
-      ? {
-          deviceCategory: 'Unknown',
-          browser: 'Unknown',
-          operatingSystem: 'Unknown',
-          screenResolution: 'Not supported',
-          browserLanguage: 'Unknown',
-          locationPermissionStatus: safeLocationStatus,
-        }
-      : {
-          deviceCategory: estimateDeviceCategory(
-            navigator.userAgent || '',
-            navigator.maxTouchPoints || 0,
-            window.screen?.width || 0
-          ),
-          browser: estimateBrowserName(navigator.userAgent || ''),
-          operatingSystem: estimateOperatingSystem(navigator.userAgent || ''),
-          screenResolution:
-            window.screen?.width && window.screen?.height
-              ? `${window.screen.width}x${window.screen.height}`
-              : 'Not supported',
-          browserLanguage: navigator.language || 'Unknown',
-          locationPermissionStatus: safeLocationStatus,
-        };
+  let baseInfo;
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') {
+    baseInfo = {
+      deviceCategory: 'Unknown',
+      browser: 'Unknown',
+      browserVersion: '',
+      operatingSystem: 'Unknown',
+      screenResolution: 'Not supported',
+      browserLanguage: 'Unavailable',
+      deviceReadingAt: readingTimestamp,
+      locationPermissionStatus: safeLocationStatus,
+    };
+  } else {
+    const ua = navigator.userAgent || '';
+    const maxTouchPoints = navigator.maxTouchPoints || 0;
+    const platformHint = navigator.userAgentData?.platform || '';
+    const browserInfo = estimateBrowserInfo(ua);
+    const screenW = window.screen?.width;
+    const screenH = window.screen?.height;
+    const resolution =
+      typeof screenW === 'number' && screenW > 0 && typeof screenH === 'number' && screenH > 0
+        ? `${screenW}x${screenH}`
+        : window.innerWidth > 0 && window.innerHeight > 0
+          ? `${window.innerWidth}x${window.innerHeight}`
+          : 'Unavailable';
+    const lang =
+      navigator.language ||
+      (Array.isArray(navigator.languages) ? navigator.languages[0] : '') ||
+      'Unavailable';
+
+    baseInfo = {
+      deviceCategory: estimateDeviceCategory(ua, maxTouchPoints, screenW || 0),
+      browser: browserInfo.name,
+      browserVersion: browserInfo.version,
+      operatingSystem: estimateOperatingSystem(ua, { platformHint, maxTouchPoints }),
+      screenResolution: resolution,
+      browserLanguage: lang,
+      deviceReadingAt: readingTimestamp,
+      locationPermissionStatus: safeLocationStatus,
+    };
+  }
 
   if (
     safeLocationStatus === 'granted' &&
@@ -148,13 +192,15 @@ export function getSafeReferrer() {
 }
 
 export async function getOptionalBatteryStatus() {
+  const checkedAt = new Date().toISOString();
+
   if (typeof navigator === 'undefined' || typeof navigator.getBattery !== 'function') {
     return {
       status: 'not_supported',
       supported: false,
       levelPercent: null,
       charging: null,
-      updatedAt: null,
+      updatedAt: checkedAt,
       label: 'Not supported',
     };
   }
@@ -166,7 +212,7 @@ export async function getOptionalBatteryStatus() {
         supported: true,
         levelPercent: null,
         charging: null,
-        updatedAt: new Date().toISOString(),
+        updatedAt: checkedAt,
         label: 'Unavailable',
       };
     }
@@ -175,7 +221,7 @@ export async function getOptionalBatteryStatus() {
       supported: true,
       levelPercent: Math.round(battery.level * 100),
       charging: typeof battery.charging === 'boolean' ? battery.charging : null,
-      updatedAt: new Date().toISOString(),
+      updatedAt: checkedAt,
     };
   } catch {
     return {
@@ -183,7 +229,7 @@ export async function getOptionalBatteryStatus() {
       supported: false,
       levelPercent: null,
       charging: null,
-      updatedAt: null,
+      updatedAt: checkedAt,
       label: 'Unavailable',
     };
   }

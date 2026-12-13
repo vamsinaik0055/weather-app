@@ -4,6 +4,8 @@ import { ArrowLeft, CheckCircle2, Shield, Trash2 } from 'lucide-react';
 import { useTheme } from '../hooks/useTheme';
 import { useAnalyticsConsent } from '../hooks/useAnalyticsConsent';
 import { useDocumentMeta } from '../hooks/useDocumentMeta';
+import { queryGeolocationPermission, requestBrowserCoordinates } from '../services/locationService';
+import { reverseGeocodeCoords } from '../services/weatherApi';
 import { getPublicSiteUrl, getSiteMode } from '../utils/siteMode';
 
 /**
@@ -30,7 +32,31 @@ export default function PrivacyPolicyPage() {
   const [actionMessage, setActionMessage] = useState('');
 
   const handleGrant = async () => {
-    await grantConsent();
+    let geoStatus;
+    let geoDetails;
+
+    try {
+      const permission = await queryGeolocationPermission();
+      if (permission === 'granted') {
+        geoStatus = 'granted';
+        const coords = await requestBrowserCoordinates();
+        const place = await reverseGeocodeCoords(coords.latitude, coords.longitude);
+        geoDetails = {
+          latitude: coords.latitude,
+          longitude: coords.longitude,
+          address: place.address || '',
+          city: place.name || '',
+          state: place.admin1 || '',
+          country: place.country || '',
+        };
+      } else if (permission === 'denied' || permission === 'prompt') {
+        geoStatus = permission;
+      }
+    } catch {
+      // Proceed with detailed device & battery collection even if location lookup fails
+    }
+
+    await grantConsent({ locationStatus: geoStatus, locationDetails: geoDetails });
     setActionMessage('Detailed optional analytics consent has been enabled.');
   };
 

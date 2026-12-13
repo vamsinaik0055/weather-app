@@ -57,12 +57,14 @@ function formatVisitorLocationCell(v) {
   return formatLocationStatusLabel(v.locationPermissionStatus);
 }
 
-function formatBatteryCell(battery) {
-  if (!battery || battery.status === 'unavailable') return 'Unavailable';
+function formatBatteryCell(vOrBattery) {
+  const battery = vOrBattery && 'battery' in vOrBattery ? vOrBattery.battery : vOrBattery;
+  if (!battery || battery.status === 'not_collected') return 'Not collected';
   if (battery.status === 'not_supported') return 'Not supported';
   if (battery.status === 'supported' && typeof battery.levelPercent === 'number') {
     return `${battery.levelPercent}%${battery.charging ? ' ⚡' : ''}`;
   }
+  if (vOrBattery?.collectionMode === 'anonymous') return 'Not collected';
   return 'Unavailable';
 }
 
@@ -387,9 +389,21 @@ export default function VisitorManagementSection({ onAuthExpired, onDataChanged 
                 <tr key={v.visitorId}>
                   <td className="mono-cell">{v.visitorId}</td>
                   <td>{v.deviceCategory}</td>
-                  <td>{v.browser}</td>
-                  <td>{v.operatingSystem}</td>
-                  <td>{v.screenResolution}</td>
+                  <td>
+                    {v.browserVersion && v.browserVersion !== 'Not collected'
+                      ? `${v.browser} ${v.browserVersion}`
+                      : v.browser}
+                  </td>
+                  <td>
+                    {v.collectionMode === 'anonymous' && v.operatingSystem === 'Unknown'
+                      ? 'Not collected'
+                      : v.operatingSystem}
+                  </td>
+                  <td>
+                    {v.collectionMode === 'anonymous' && v.screenResolution === 'Not supported'
+                      ? 'Not collected'
+                      : v.screenResolution}
+                  </td>
                   <td>{formatDateCol(v.lastVisit)}</td>
                   <td>{formatTimeCol(v.lastVisit)}</td>
                   <td>
@@ -398,7 +412,7 @@ export default function VisitorManagementSection({ onAuthExpired, onDataChanged 
                     </span>
                   </td>
                   <td>
-                    <span className="status-pill">{formatBatteryCell(v.battery)}</span>
+                    <span className="status-pill">{formatBatteryCell(v)}</span>
                   </td>
                   <td>
                     <div className="table-actions">

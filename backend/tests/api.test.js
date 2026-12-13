@@ -540,9 +540,11 @@ describe('Admin Auth, Consent Gate, Dashboard Stats & Visitor Management', () =>
             deviceInfo: {
               deviceCategory: 'Mobile',
               browser: 'Chrome',
+              browserVersion: '131.0.0.0',
               operatingSystem: 'Android',
               screenResolution: '393x873',
               browserLanguage: 'en-US',
+              deviceReadingAt: '2026-12-13T10:00:00.000Z',
               locationPermissionStatus: 'granted',
               location: {
                 latitude: 17.385,
@@ -567,8 +569,11 @@ describe('Admin Auth, Consent Gate, Dashboard Stats & Visitor Management', () =>
       );
       assert.equal(rAnon.code, 201);
       assert.equal(rAnon.body.analyticsMode, 'anonymous');
+      assert.equal(savedAnonUpdate.collectionMode, 'anonymous');
       assert.equal(savedAnonUpdate.deviceCategory, 'Mobile');
       assert.equal(savedAnonUpdate.browser, 'Chrome');
+      assert.equal(savedAnonUpdate.browserVersion, undefined);
+      assert.equal(savedAnonUpdate.deviceReadingAt, undefined);
       assert.equal(savedAnonUpdate.locationPermissionStatus, 'granted');
       assert.equal(savedAnonUpdate.location, undefined);
       assert.equal(savedAnonUpdate.battery, undefined);
@@ -576,6 +581,66 @@ describe('Admin Auth, Consent Gate, Dashboard Stats & Visitor Management', () =>
       assert.equal(savedAnonUpdate.screenResolution, undefined);
       assert.equal(savedAnonUpdate.browserLanguage, undefined);
       assert.deepEqual(savedAnonMeta, { permissionStatus: 'granted' });
+
+      // Consented visitor saves browserVersion, deviceReadingAt, OS, screen, language, battery & location
+      ConsentRecord.findOne = () => ({
+        sort: () => ({ select: () => ({ lean: async () => ({ consentStatus: 'granted' }) }) }),
+      });
+      let savedConsented = null;
+      Visitor.findOneAndUpdate = async (_query, update) => {
+        savedConsented = update.$set;
+        return { visitorId: 'v-consented-1', ...update.$set };
+      };
+      const rFull = createMockRes();
+      await recordAnalyticsEvent(
+        {
+          headers: {},
+          body: {
+            visitorId: 'v-consented-1',
+            eventType: 'visit',
+            analyticsScope: 'consented',
+            deviceInfo: {
+              deviceCategory: 'Mobile',
+              browser: 'Chrome',
+              browserVersion: '131.0.0.0',
+              operatingSystem: 'Android',
+              screenResolution: '393x873',
+              browserLanguage: 'en-US',
+              deviceReadingAt: '2026-12-13T10:00:00.000Z',
+              locationPermissionStatus: 'granted',
+              location: {
+                latitude: 17.385,
+                longitude: 78.486,
+                address: 'Hyderabad, Telangana, India',
+                city: 'Hyderabad',
+                state: 'Telangana',
+                country: 'India',
+              },
+              battery: {
+                status: 'supported',
+                levelPercent: 85,
+                charging: true,
+                updatedAt: '2026-12-13T10:00:00.000Z',
+              },
+            },
+          },
+        },
+        rFull,
+        () => {}
+      );
+      assert.equal(rFull.code, 201);
+      assert.equal(savedConsented.collectionMode, 'consented');
+      assert.equal(savedConsented.browserVersion, '131.0.0.0');
+      assert.equal(savedConsented.operatingSystem, 'Android');
+      assert.equal(savedConsented.screenResolution, '393x873');
+      assert.equal(savedConsented.browserLanguage, 'en-US');
+      assert.ok(savedConsented.deviceReadingAt instanceof Date);
+      assert.equal(savedConsented.battery.levelPercent, 85);
+      assert.equal(savedConsented.location.city, 'Hyderabad');
+      assert.equal(new Visitor({ visitorId: 'v-consented-1', ...savedConsented }).validateSync(), undefined);
+      ConsentRecord.findOne = () => ({
+        sort: () => ({ select: () => ({ lean: async () => null }) }),
+      });
 
       // Anonymous weather search allowed when policy permits
       WeatherSearch.create = async (doc) => ({ searchId: 's-anon', ...doc });

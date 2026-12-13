@@ -216,29 +216,39 @@ export function useAnalyticsConsent(locationStatus = 'unknown', resolvedLocation
     });
   }, [analyticsPolicy, visitorId, locationStatus, resolvedLocationDetails, sendWithConsentRetry]);
 
-  const grantConsent = useCallback(async () => {
-    const id = getOrCreateVisitorId();
-    hasLoggedVisit.current = true;
-    persistConsent('granted', id, false);
+  const grantConsent = useCallback(
+    async ({
+      locationStatus: overrideLocationStatus,
+      locationDetails: overrideLocationDetails,
+    } = {}) => {
+      const id = getOrCreateVisitorId();
+      hasLoggedVisit.current = true;
+      persistConsent('granted', id, false);
 
-    const synced = await ensureServerConsent(id, { force: true });
-    if (!synced) return;
+      const synced = await ensureServerConsent(id, { force: true });
+      if (!synced) return;
 
-    const batteryInfo = await getOptionalBatteryStatus();
-    const deviceInfo = collectPermittedDeviceInfo(locationStatus, {
-      locationDetails: resolvedLocationDetails,
-      batteryInfo,
-    });
-    const referrer = getSafeReferrer();
+      const effectiveLocationStatus = overrideLocationStatus || locationStatus;
+      const effectiveLocationDetails =
+        overrideLocationDetails !== undefined ? overrideLocationDetails : resolvedLocationDetails;
 
-    await sendAnalyticsEvent({
-      visitorId: id,
-      eventType: 'visit',
-      analyticsScope: 'consented',
-      deviceInfo,
-      metadata: referrer ? { referrer } : {},
-    });
-  }, [locationStatus, resolvedLocationDetails, ensureServerConsent]);
+      const batteryInfo = await getOptionalBatteryStatus();
+      const deviceInfo = collectPermittedDeviceInfo(effectiveLocationStatus, {
+        locationDetails: effectiveLocationDetails,
+        batteryInfo,
+      });
+      const referrer = getSafeReferrer();
+
+      await sendAnalyticsEvent({
+        visitorId: id,
+        eventType: 'visit',
+        analyticsScope: 'consented',
+        deviceInfo,
+        metadata: referrer ? { referrer } : {},
+      });
+    },
+    [locationStatus, resolvedLocationDetails, ensureServerConsent]
+  );
 
   const declineConsent = useCallback(async () => {
     const currentId = activeVisitorIdRef.current || visitorId;

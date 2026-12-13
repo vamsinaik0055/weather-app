@@ -99,7 +99,7 @@ export const listVisitors = asyncHandler(async (req, res) => {
       .skip(skip)
       .limit(limit)
       .select(
-        'visitorId deviceCategory browser operatingSystem screenResolution browserLanguage locationPermissionStatus location battery firstVisit lastVisit'
+        'visitorId deviceCategory browser browserVersion collectionMode operatingSystem screenResolution browserLanguage deviceReadingAt locationPermissionStatus location battery firstVisit lastVisit'
       )
       .lean(),
     Visitor.countDocuments(filter),
@@ -136,7 +136,7 @@ export const getVisitorDetails = asyncHandler(async (req, res) => {
   const [visitor, events, consentRecords] = await Promise.all([
     Visitor.findOne({ visitorId })
       .select(
-        'visitorId deviceCategory browser operatingSystem screenResolution browserLanguage locationPermissionStatus location battery firstVisit lastVisit'
+        'visitorId deviceCategory browser browserVersion collectionMode operatingSystem screenResolution browserLanguage deviceReadingAt locationPermissionStatus location battery firstVisit lastVisit'
       )
       .lean(),
     AnalyticsEvent.find({ visitorId })
@@ -159,7 +159,12 @@ export const getVisitorDetails = asyncHandler(async (req, res) => {
 
   return res.status(200).json({
     success: true,
-    visitor,
+    visitor: {
+      ...visitor,
+      collectionMode:
+        visitor.collectionMode ||
+        (consentRecords.some((rec) => rec.consentStatus === 'granted') ? 'consented' : 'anonymous'),
+    },
     events,
     consentRecords,
   });
@@ -201,7 +206,7 @@ export const exportVisitorsCsv = asyncHandler(async (req, res) => {
     .sort({ [sortField]: sortDirection })
     .limit(5000)
     .select(
-      'visitorId deviceCategory browser operatingSystem screenResolution browserLanguage locationPermissionStatus location battery firstVisit lastVisit'
+      'visitorId deviceCategory browser browserVersion collectionMode operatingSystem screenResolution browserLanguage deviceReadingAt locationPermissionStatus location battery firstVisit lastVisit'
     )
     .lean();
 
@@ -229,12 +234,16 @@ export const exportVisitorsCsv = asyncHandler(async (req, res) => {
         ? `${v.battery.levelPercent}%${v.battery.charging ? ' (Charging)' : ''}`
         : v.battery?.status === 'not_supported'
           ? 'Not supported'
-          : 'Unavailable';
+          : v.battery?.status === 'unavailable'
+            ? 'Unavailable'
+            : 'Not collected';
 
     return [
       v.visitorId,
       v.deviceCategory,
-      v.browser,
+      v.browserVersion && v.browserVersion !== 'Not collected'
+        ? `${v.browser} ${v.browserVersion}`
+        : v.browser,
       v.operatingSystem,
       v.screenResolution,
       v.browserLanguage,

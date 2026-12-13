@@ -32,18 +32,72 @@ function formatLocationStatusText(status) {
   const map = {
     granted: 'Granted',
     denied: 'Permission denied',
-    unavailable: 'Location unavailable',
+    unavailable: 'Temporarily unavailable',
     unsupported: 'Not supported by browser',
     prompt: 'Not yet granted (Prompt)',
-    unknown: 'Unknown',
+    unknown: 'Not collected',
   };
-  return map[status] || 'Unknown';
+  return map[status] || 'Not collected';
 }
 
-function formatBatteryStatusText(battery) {
-  if (!battery || battery.status === 'unavailable') return 'Unavailable';
-  if (battery.status === 'not_supported') return 'Not supported';
-  return 'Supported';
+function isConsentedVisitor(visitor, consentRecords = []) {
+  return (
+    visitor?.collectionMode === 'consented' ||
+    consentRecords.some((rec) => rec.consentStatus === 'granted')
+  );
+}
+
+function formatDetailedField(value, hasConsent, fallbackIfUnknown = 'Not exposed by browser') {
+  if (!hasConsent) {
+    if (!value || value === 'Not collected' || value === 'Unknown' || value === 'Not supported') {
+      return 'Not collected (Consent required)';
+    }
+  }
+  if (!value || value === 'Not collected') {
+    return 'Not collected (Consent required)';
+  }
+  if (value === 'Unknown') return fallbackIfUnknown;
+  if (value === 'Not supported') return 'Not supported by browser';
+  if (value === 'Unavailable') return 'Temporarily unavailable';
+  return value;
+}
+
+function formatBatteryDetails(battery, hasConsent) {
+  if (!battery || battery.status === 'not_collected' || (!hasConsent && battery.status === 'unavailable')) {
+    return {
+      statusLabel: 'Not collected (Consent required)',
+      percentLabel: 'Not collected',
+      chargingLabel: 'Not collected',
+      timestampLabel: 'Not collected',
+    };
+  }
+  if (battery.status === 'not_supported') {
+    return {
+      statusLabel: 'Not supported by browser',
+      percentLabel: 'Not supported',
+      chargingLabel: 'Not supported',
+      timestampLabel: battery.updatedAt ? formatTimestamp(battery.updatedAt) : '--',
+    };
+  }
+  if (battery.status === 'unavailable') {
+    return {
+      statusLabel: 'Temporarily unavailable',
+      percentLabel: 'Unavailable',
+      chargingLabel: 'Unavailable',
+      timestampLabel: battery.updatedAt ? formatTimestamp(battery.updatedAt) : '--',
+    };
+  }
+  return {
+    statusLabel: 'Supported',
+    percentLabel: typeof battery.levelPercent === 'number' ? `${battery.levelPercent}%` : 'Unavailable',
+    chargingLabel:
+      typeof battery.charging === 'boolean'
+        ? battery.charging
+          ? 'Charging'
+          : 'On battery'
+        : 'Unavailable',
+    timestampLabel: battery.updatedAt ? formatTimestamp(battery.updatedAt) : '--',
+  };
 }
 
 /**
@@ -110,6 +164,12 @@ export default function VisitorDetailsPage({ admin }) {
   const visitor = details?.visitor;
   const events = details?.events || [];
   const consentRecords = details?.consentRecords || [];
+  const hasConsent = isConsentedVisitor(visitor, consentRecords);
+  const batteryDisplay = formatBatteryDetails(visitor?.battery, hasConsent);
+  const browserDisplay =
+    visitor?.browserVersion && visitor.browserVersion !== 'Not collected'
+      ? `${visitor.browser} ${visitor.browserVersion}`
+      : visitor?.browser || 'Unknown';
 
   return (
     <div className="app-shell">
@@ -182,20 +242,42 @@ export default function VisitorDetailsPage({ admin }) {
                     <span className="detail-item__value">{visitor.deviceCategory}</span>
                   </div>
                   <div className="detail-item">
-                    <span className="detail-item__label">Browser</span>
-                    <span className="detail-item__value">{visitor.browser}</span>
+                    <span className="detail-item__label">Collection Mode</span>
+                    <span className="detail-item__value">
+                      {hasConsent ? 'Consented (Detailed telemetry)' : 'Anonymous (Minimal mode)'}
+                    </span>
+                  </div>
+                  <div className="detail-item">
+                    <span className="detail-item__label">Browser &amp; Version</span>
+                    <span className="detail-item__value">{browserDisplay}</span>
                   </div>
                   <div className="detail-item">
                     <span className="detail-item__label">Operating System (Estimate)</span>
-                    <span className="detail-item__value">{visitor.operatingSystem}</span>
+                    <span className="detail-item__value">
+                      {formatDetailedField(visitor.operatingSystem, hasConsent)}
+                    </span>
                   </div>
                   <div className="detail-item">
                     <span className="detail-item__label">Screen Resolution</span>
-                    <span className="detail-item__value">{visitor.screenResolution}</span>
+                    <span className="detail-item__value">
+                      {formatDetailedField(visitor.screenResolution, hasConsent)}
+                    </span>
                   </div>
                   <div className="detail-item">
                     <span className="detail-item__label">Browser Language</span>
-                    <span className="detail-item__value">{visitor.browserLanguage}</span>
+                    <span className="detail-item__value">
+                      {formatDetailedField(visitor.browserLanguage, hasConsent)}
+                    </span>
+                  </div>
+                  <div className="detail-item">
+                    <span className="detail-item__label">Device Reading Timestamp</span>
+                    <span className="detail-item__value">
+                      {visitor.deviceReadingAt
+                        ? formatTimestamp(visitor.deviceReadingAt)
+                        : hasConsent
+                          ? formatTimestamp(visitor.lastVisit)
+                          : 'Not collected (Consent required)'}
+                    </span>
                   </div>
                   <div className="detail-item">
                     <span className="detail-item__label">Location Permission</span>
@@ -268,8 +350,12 @@ export default function VisitorDetailsPage({ admin }) {
                   </div>
                 ) : (
                   <p className="hero-card__summary">
-                    Location status: <strong>{formatLocationStatusText(visitor.locationPermissionStatus)}</strong>.
-                    Coordinates and address details are only collected when browser location permission is explicitly granted.
+                    Location status: <strong>{formatLocationStatusText(visitor.locationPermissionStatus)}</strong>.{' '}
+                    {visitor.locationPermissionStatus === 'granted' && !hasConsent
+                      ? 'Browser location was used for weather only; coordinates and address were not collected because detailed analytics consent was not granted.'
+                      : visitor.locationPermissionStatus === 'granted'
+                        ? 'Detailed location details were not recorded for this legacy visit.'
+                        : 'Coordinates and address details are only collected when both browser location permission and detailed analytics consent are granted.'}
                   </p>
                 )}
               </section>
@@ -283,37 +369,19 @@ export default function VisitorDetailsPage({ admin }) {
                 <div className="detail-grid">
                   <div className="detail-item">
                     <span className="detail-item__label">Battery API Status</span>
-                    <span className="detail-item__value">
-                      {formatBatteryStatusText(visitor.battery)}
-                    </span>
+                    <span className="detail-item__value">{batteryDisplay.statusLabel}</span>
                   </div>
                   <div className="detail-item">
                     <span className="detail-item__label">Battery Percentage</span>
-                    <span className="detail-item__value">
-                      {visitor.battery?.status === 'supported' &&
-                      typeof visitor.battery?.levelPercent === 'number'
-                        ? `${visitor.battery.levelPercent}%`
-                        : formatBatteryStatusText(visitor.battery)}
-                    </span>
+                    <span className="detail-item__value">{batteryDisplay.percentLabel}</span>
                   </div>
                   <div className="detail-item">
                     <span className="detail-item__label">Charging State</span>
-                    <span className="detail-item__value">
-                      {visitor.battery?.status === 'supported' &&
-                      typeof visitor.battery?.charging === 'boolean'
-                        ? visitor.battery.charging
-                          ? 'Charging'
-                          : 'On battery'
-                        : formatBatteryStatusText(visitor.battery)}
-                    </span>
+                    <span className="detail-item__value">{batteryDisplay.chargingLabel}</span>
                   </div>
                   <div className="detail-item">
                     <span className="detail-item__label">Reading Timestamp</span>
-                    <span className="detail-item__value">
-                      {visitor.battery?.updatedAt
-                        ? formatTimestamp(visitor.battery.updatedAt)
-                        : '--'}
-                    </span>
+                    <span className="detail-item__value">{batteryDisplay.timestampLabel}</span>
                   </div>
                 </div>
               </section>

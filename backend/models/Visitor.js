@@ -25,24 +25,39 @@ const visitorSchema = new mongoose.Schema(
       maxlength: 60,
       default: 'Unknown',
     },
+    browserVersion: {
+      type: String,
+      trim: true,
+      maxlength: 32,
+      default: 'Not collected',
+    },
+    collectionMode: {
+      type: String,
+      enum: ['consented', 'anonymous'],
+      default: 'anonymous',
+    },
     operatingSystem: {
       type: String,
       required: true,
       trim: true,
       maxlength: 60,
-      default: 'Unknown',
+      default: 'Not collected',
     },
     screenResolution: {
       type: String,
       trim: true,
       maxlength: 30,
-      default: 'Not supported',
+      default: 'Not collected',
     },
     browserLanguage: {
       type: String,
       trim: true,
       maxlength: 32,
-      default: 'Unknown',
+      default: 'Not collected',
+    },
+    deviceReadingAt: {
+      type: Date,
+      default: null,
     },
     locationPermissionStatus: {
       type: String,
@@ -61,8 +76,8 @@ const visitorSchema = new mongoose.Schema(
     battery: {
       status: {
         type: String,
-        enum: ['supported', 'not_supported', 'unavailable'],
-        default: 'unavailable',
+        enum: ['supported', 'not_supported', 'unavailable', 'not_collected'],
+        default: 'not_collected',
       },
       levelPercent: { type: Number, min: 0, max: 100, default: null },
       charging: { type: Boolean, default: null },
