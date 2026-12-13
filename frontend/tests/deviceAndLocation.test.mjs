@@ -89,4 +89,23 @@ describe('deviceDetector location and battery privacy helpers', () => {
     assert.equal(unavailableInfo.location, undefined);
     assert.equal(unavailableInfo.locationPermissionStatus, 'unavailable');
   });
+
+  it('collects only non-sensitive deviceCategory, browser, and permission flag in anonymous mode', async () => {
+    setupBrowserEnv({
+      userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/130.0.0.0 Mobile Safari/537.36',
+      getBattery: async () => ({ level: 0.9, charging: true }),
+    });
+    const { collectAnonymousDeviceInfo } = await import('../src/utils/deviceDetector.js');
+    const anonInfo = collectAnonymousDeviceInfo('granted');
+    assert.deepEqual(anonInfo, {
+      deviceCategory: 'Mobile',
+      browser: 'Chrome',
+      locationPermissionStatus: 'granted',
+    });
+    assert.equal(anonInfo.location, undefined);
+    assert.equal(anonInfo.battery, undefined);
+    assert.equal(anonInfo.screenResolution, undefined);
+    assert.equal(anonInfo.operatingSystem, undefined);
+    assert.equal(anonInfo.browserLanguage, undefined);
+  });
 });

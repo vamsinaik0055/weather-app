@@ -6,10 +6,15 @@ import {
   sendWeatherSearchEvent,
 } from '../services/analyticsApi';
 import {
+  collectAnonymousDeviceInfo,
   collectPermittedDeviceInfo,
   getOptionalBatteryStatus,
   getSafeReferrer,
 } from '../utils/deviceDetector';
+import {
+  isExplicitAnalyticsConsentRequired,
+  resolveAnalyticsPolicy,
+} from '../utils/siteMode';
 
 const CONSENT_KEY = 'weather_analytics_consent';
 const VISITOR_ID_KEY = 'weather_analytics_visitor_id';
@@ -53,8 +58,9 @@ function getOrCreateVisitorId() {
 }
 
 /**
- * Manages privacy-compliant analytics consent and guarantees ConsentRecord
- * is persisted on the backend before analytics, location, or battery events are sent.
+ * Manages privacy-friendly anonymous analytics (where permitted) and explicit consent
+ * for detailed device, battery, and location telemetry.
+ * Never blocks weather loading and respects DNT, GPC, opt-out, and consent withdrawal.
  */
 export function useAnalyticsConsent(locationStatus = 'unknown', resolvedLocationDetails = null) {
   const [consentStatus, setConsentStatus] = useState(getStoredConsent);
@@ -72,12 +78,22 @@ export function useAnalyticsConsent(locationStatus = 'unknown', resolvedLocation
   const activeStatusRef = useRef(consentStatus);
   const activeVisitorIdRef = useRef(visitorId);
 
-  activeStatusRef.current = consentStatus;
-  activeVisitorIdRef.current = visitorId;
-
   const isDntEnabled =
     typeof navigator !== 'undefined' &&
-    (navigator.doNotTrack === '1' || window.doNotTrack === '1');
+    (navigator.doNotTrack === '1' || (typeof window !== 'undefined' && window.doNotTrack === '1'));
+  const isGpcEnabled =
+    typeof navigator !== 'undefined' && navigator.globalPrivacyControl === true;
+  const requireExplicitConsent = isExplicitAnalyticsConsentRequired();
+
+  const analyticsPolicy = resolveAnalyticsPolicy({
+    consentStatus,
+    isDntEnabled,
+    isGpcEnabled,
+    requireExplicitConsent,
+  });
+
+  activeStatusRef.current = consentStatus;
+  activeVisitorIdRef.current = visitorId;
 
   const persistConsent = (nextStatus, nextVisitorId = '', synced = false) => {
     activeStatusRef.current = nextStatus;
@@ -155,31 +171,50 @@ export function useAnalyticsConsent(locationStatus = 'unknown', resolvedLocation
     [ensureServerConsent]
   );
 
-  // Log initial visit once per session ONLY when consent is already granted
+  // Log initial visit once per session according to active policy ('consented' vs 'anonymous' vs 'disabled')
   useEffect(() => {
-    if (consentStatus !== 'granted' || !visitorId || hasLoggedVisit.current) {
+    if (analyticsPolicy === 'disabled' || hasLoggedVisit.current) {
       return;
+    }
+
+    const activeId = visitorId || getOrCreateVisitorId();
+    if (!visitorId) {
+      activeVisitorIdRef.current = activeId;
+      setVisitorId(activeId);
     }
     hasLoggedVisit.current = true;
 
-    (async () => {
-      const batteryInfo = await getOptionalBatteryStatus();
-      const deviceInfo = collectPermittedDeviceInfo(locationStatus, {
-        locationDetails: resolvedLocationDetails,
-        batteryInfo,
-      });
-      const referrer = getSafeReferrer();
+    if (analyticsPolicy === 'consented') {
+      (async () => {
+        const batteryInfo = await getOptionalBatteryStatus();
+        const deviceInfo = collectPermittedDeviceInfo(locationStatus, {
+          locationDetails: resolvedLocationDetails,
+          batteryInfo,
+        });
+        const referrer = getSafeReferrer();
 
-      await sendWithConsentRetry(visitorId, () =>
-        sendAnalyticsEvent({
-          visitorId,
-          eventType: 'visit',
-          deviceInfo,
-          metadata: referrer ? { referrer } : {},
-        })
-      );
-    })();
-  }, [consentStatus, visitorId, locationStatus, resolvedLocationDetails, sendWithConsentRetry]);
+        await sendWithConsentRetry(activeId, () =>
+          sendAnalyticsEvent({
+            visitorId: activeId,
+            eventType: 'visit',
+            analyticsScope: 'consented',
+            deviceInfo,
+            metadata: referrer ? { referrer } : {},
+          })
+        );
+      })();
+      return;
+    }
+
+    // Privacy-friendly anonymous mode: no GPS coordinates, no battery, no screen/OS/language
+    sendAnalyticsEvent({
+      visitorId: activeId,
+      eventType: 'visit',
+      analyticsScope: 'anonymous',
+      deviceInfo: collectAnonymousDeviceInfo(locationStatus),
+      metadata: {},
+    });
+  }, [analyticsPolicy, visitorId, locationStatus, resolvedLocationDetails, sendWithConsentRetry]);
 
   const grantConsent = useCallback(async () => {
     const id = getOrCreateVisitorId();
@@ -199,16 +234,26 @@ export function useAnalyticsConsent(locationStatus = 'unknown', resolvedLocation
     await sendAnalyticsEvent({
       visitorId: id,
       eventType: 'visit',
+      analyticsScope: 'consented',
       deviceInfo,
       metadata: referrer ? { referrer } : {},
     });
   }, [locationStatus, resolvedLocationDetails, ensureServerConsent]);
 
   const declineConsent = useCallback(async () => {
+    const currentId = activeVisitorIdRef.current || visitorId;
     hasLoggedVisit.current = false;
     inFlightConsentRef.current = null;
     persistConsent('declined', '', false);
-  }, []);
+
+    if (currentId) {
+      await sendConsentDecision({
+        visitorId: currentId,
+        consentStatus: 'declined',
+        policyVersion: POLICY_VERSION,
+      });
+    }
+  }, [visitorId]);
 
   const withdrawConsent = useCallback(
     async ({ deleteData = false } = {}) => {
@@ -233,50 +278,77 @@ export function useAnalyticsConsent(locationStatus = 'unknown', resolvedLocation
 
   const trackEvent = useCallback(
     async (eventType, metadata = {}, overrideLocationStatus, overrideLocationDetails) => {
-      const id = activeVisitorIdRef.current || visitorId;
-      if (activeStatusRef.current !== 'granted' || !id) return;
+      if (analyticsPolicy === 'disabled') return;
 
-      const batteryInfo = await getOptionalBatteryStatus();
-      const deviceInfo = collectPermittedDeviceInfo(
-        overrideLocationStatus || locationStatus,
-        {
+      const id = activeVisitorIdRef.current || visitorId || getOrCreateVisitorId();
+      if (!id) return;
+
+      if (analyticsPolicy === 'consented' && activeStatusRef.current === 'granted') {
+        const batteryInfo = await getOptionalBatteryStatus();
+        const deviceInfo = collectPermittedDeviceInfo(overrideLocationStatus || locationStatus, {
           locationDetails:
             overrideLocationDetails !== undefined
               ? overrideLocationDetails
               : resolvedLocationDetails,
           batteryInfo,
-        }
-      );
+        });
 
-      await sendWithConsentRetry(id, () =>
-        sendAnalyticsEvent({
-          visitorId: id,
-          eventType,
-          deviceInfo,
-          metadata,
-        })
-      );
+        await sendWithConsentRetry(id, () =>
+          sendAnalyticsEvent({
+            visitorId: id,
+            eventType,
+            analyticsScope: 'consented',
+            deviceInfo,
+            metadata,
+          })
+        );
+        return;
+      }
+
+      // Anonymous mode: strip location city/country/coordinates and sensitive device details
+      const safeAnonymousMeta =
+        eventType === 'location_permission'
+          ? { permissionStatus: metadata.permissionStatus || overrideLocationStatus || locationStatus }
+          : metadata.city
+            ? { city: metadata.city, country: metadata.country || '' }
+            : {};
+
+      await sendAnalyticsEvent({
+        visitorId: id,
+        eventType,
+        analyticsScope: 'anonymous',
+        deviceInfo: collectAnonymousDeviceInfo(overrideLocationStatus || locationStatus),
+        metadata: safeAnonymousMeta,
+      });
     },
-    [visitorId, locationStatus, resolvedLocationDetails, sendWithConsentRetry]
+    [analyticsPolicy, visitorId, locationStatus, resolvedLocationDetails, sendWithConsentRetry]
   );
 
   const trackCitySearch = useCallback(
     async (city, country = '') => {
-      const id = activeVisitorIdRef.current || visitorId;
-      if (activeStatusRef.current !== 'granted' || !id || !city) return;
+      if (analyticsPolicy === 'disabled' || !city) return;
 
-      await sendWithConsentRetry(id, () =>
-        sendWeatherSearchEvent({ visitorId: id, city, country })
-      );
+      const id = activeVisitorIdRef.current || visitorId || getOrCreateVisitorId();
+      if (!id) return;
+
+      if (analyticsPolicy === 'consented' && activeStatusRef.current === 'granted') {
+        await sendWithConsentRetry(id, () =>
+          sendWeatherSearchEvent({ visitorId: id, city, country, analyticsScope: 'consented' })
+        );
+      } else {
+        await sendWeatherSearchEvent({ visitorId: id, city, country, analyticsScope: 'anonymous' });
+      }
       await trackEvent('city_search', { city, country });
     },
-    [visitorId, sendWithConsentRetry, trackEvent]
+    [analyticsPolicy, visitorId, sendWithConsentRetry, trackEvent]
   );
 
   return {
     consentStatus,
+    analyticsPolicy,
     visitorId,
     isDntEnabled,
+    isGpcEnabled,
     grantConsent,
     declineConsent,
     withdrawConsent,

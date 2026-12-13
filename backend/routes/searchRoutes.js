@@ -14,6 +14,7 @@ router.post(
     body('visitorId').trim().notEmpty().isLength({ max: 64 }).withMessage('visitorId is required.'),
     body('city').trim().notEmpty().isLength({ max: 100 }).withMessage('City name is required.'),
     body('country').optional().trim().isLength({ max: 100 }),
+    body('analyticsScope').optional().isIn(['consented', 'anonymous']),
   ],
   validateRequest,
   requireDatabase,

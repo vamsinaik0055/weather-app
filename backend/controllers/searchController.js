@@ -1,15 +1,15 @@
 import { WeatherSearch } from '../models/index.js';
-import { hasGrantedConsent } from './analyticsController.js';
+import { resolveAnalyticsPermission } from './analyticsController.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 
 /**
- * Logs a city-level weather search after verifying analytics consent.
+ * Logs a city-level weather search after verifying analytics permission (consented or anonymous).
  */
 export const recordWeatherSearch = asyncHandler(async (req, res) => {
-  const { visitorId, city, country = '' } = req.body;
+  const { visitorId, city, country = '', analyticsScope } = req.body;
 
-  const consented = await hasGrantedConsent(visitorId);
-  if (!consented) {
+  const permission = await resolveAnalyticsPermission(req, visitorId, analyticsScope);
+  if (!permission.allowed) {
     return res.status(403).json({
       success: false,
       message: 'Weather search logging skipped: visitor has not granted analytics consent.',

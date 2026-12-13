@@ -8,7 +8,6 @@ import CurrentWeatherCard from '../components/CurrentWeatherCard';
 import WeatherMetricsGrid from '../components/WeatherMetricsGrid';
 import ForecastSection from '../components/ForecastSection';
 import LoadingSkeleton from '../components/LoadingSkeleton';
-import ConsentBanner from '../components/ConsentBanner';
 import Footer from '../components/Footer';
 import { useTheme } from '../hooks/useTheme';
 import { useRecentSearches } from '../hooks/useRecentSearches';
@@ -80,10 +79,6 @@ export default function HomePage() {
   });
 
   const {
-    consentStatus,
-    isDntEnabled,
-    grantConsent,
-    declineConsent,
     trackEvent,
     trackCitySearch,
   } = useAnalyticsConsent(locationStatus, resolvedLocationDetails);
@@ -300,15 +295,6 @@ export default function HomePage() {
           )}
         </div>
       </main>
-
-      <div className="container">
-        <ConsentBanner
-          consentStatus={consentStatus}
-          isDntEnabled={isDntEnabled}
-          onAccept={grantConsent}
-          onDecline={declineConsent}
-        />
-      </div>
 
       <Footer />
     </div>

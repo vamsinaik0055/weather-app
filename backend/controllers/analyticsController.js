@@ -1,3 +1,4 @@
+import { env } from '../config/env.js';
 import { AnalyticsEvent, ConsentRecord, Visitor } from '../models/index.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 
@@ -100,29 +101,74 @@ function sanitizeMetadata(rawMetadata) {
 }
 
 /**
- * Checks whether the visitor currently has active 'granted' analytics consent.
+ * Checks whether privacy headers (Do Not Track / Global Privacy Control) block default analytics.
  */
-export async function hasGrantedConsent(visitorId) {
-  if (!visitorId) return false;
+export function isPrivacySignalBlocked(req) {
+  const headers = req?.headers || {};
+  return headers.dnt === '1' || headers['sec-gpc'] === '1';
+}
+
+/**
+ * Returns the latest consent status string ('granted' | 'declined' | 'withdrawn' | null).
+ */
+export async function getLatestConsentStatus(visitorId) {
+  if (!visitorId) return null;
   const latest = await ConsentRecord.findOne({ visitorId })
     .sort({ consentDate: -1 })
     .select('consentStatus')
     .lean();
-  return latest?.consentStatus === 'granted';
+  return latest?.consentStatus || null;
+}
+
+/**
+ * Checks whether the visitor currently has active 'granted' analytics consent.
+ */
+export async function hasGrantedConsent(visitorId) {
+  return (await getLatestConsentStatus(visitorId)) === 'granted';
+}
+
+/**
+ * Determines whether analytics writes are allowed and at what tier ('consented' vs 'anonymous').
+ * Rejects writes when visitor opted out/withdrew, when privacy signals are set, or when
+ * anonymous default analytics is disabled or not requested.
+ */
+export async function resolveAnalyticsPermission(req, visitorId, analyticsScope) {
+  const latestStatus = await getLatestConsentStatus(visitorId);
+
+  if (latestStatus === 'granted') {
+    return { allowed: true, mode: 'consented' };
+  }
+
+  if (latestStatus === 'declined' || latestStatus === 'withdrawn') {
+    return {
+      allowed: false,
+      reason: 'Analytics blocked: visitor has opted out or withdrawn consent.',
+    };
+  }
+
+  if (env.allowAnonymousAnalytics && analyticsScope === 'anonymous' && !isPrivacySignalBlocked(req)) {
+    return { allowed: true, mode: 'anonymous' };
+  }
+
+  return {
+    allowed: false,
+    reason: 'Analytics event rejected: visitor has not granted analytics consent.',
+  };
 }
 
 /**
  * Records a permitted analytics event and updates the Visitor summary.
- * Strictly blocks requests unless the visitor has active 'granted' consent.
+ * Consented visitors may store detailed device/battery/location info; anonymous visitors
+ * never store GPS coordinates, battery level, screen size, OS, language, or referrer.
  */
 export const recordAnalyticsEvent = asyncHandler(async (req, res) => {
-  const { visitorId, eventType, deviceInfo = {}, metadata = {} } = req.body;
+  const { visitorId, eventType, analyticsScope, deviceInfo = {}, metadata = {} } = req.body;
 
-  const consented = await hasGrantedConsent(visitorId);
-  if (!consented) {
+  const permission = await resolveAnalyticsPermission(req, visitorId, analyticsScope);
+  if (!permission.allowed) {
     return res.status(403).json({
       success: false,
-      message: 'Analytics event rejected: visitor has not granted analytics consent.',
+      message: permission.reason,
     });
   }
 
@@ -135,15 +181,7 @@ export const recordAnalyticsEvent = asyncHandler(async (req, res) => {
     safeDeviceUpdate.deviceCategory = normalizeDeviceCategory(deviceInfo.deviceCategory);
   }
   if (deviceInfo.browser) safeDeviceUpdate.browser = String(deviceInfo.browser).slice(0, 60);
-  if (deviceInfo.operatingSystem) {
-    safeDeviceUpdate.operatingSystem = String(deviceInfo.operatingSystem).slice(0, 60);
-  }
-  if (deviceInfo.screenResolution) {
-    safeDeviceUpdate.screenResolution = String(deviceInfo.screenResolution).slice(0, 30);
-  }
-  if (deviceInfo.browserLanguage) {
-    safeDeviceUpdate.browserLanguage = String(deviceInfo.browserLanguage).slice(0, 32);
-  }
+
   const normalizedLocationStatus = deviceInfo.locationPermissionStatus
     ? normalizeLocationStatus(deviceInfo.locationPermissionStatus)
     : undefined;
@@ -152,18 +190,30 @@ export const recordAnalyticsEvent = asyncHandler(async (req, res) => {
     safeDeviceUpdate.locationPermissionStatus = normalizedLocationStatus;
   }
 
-  const sanitizedLocation = sanitizePermittedLocation(
-    deviceInfo.location,
-    normalizedLocationStatus,
-    now
-  );
-  if (sanitizedLocation) {
-    safeDeviceUpdate.location = sanitizedLocation;
-  }
+  if (permission.mode === 'consented') {
+    if (deviceInfo.operatingSystem) {
+      safeDeviceUpdate.operatingSystem = String(deviceInfo.operatingSystem).slice(0, 60);
+    }
+    if (deviceInfo.screenResolution) {
+      safeDeviceUpdate.screenResolution = String(deviceInfo.screenResolution).slice(0, 30);
+    }
+    if (deviceInfo.browserLanguage) {
+      safeDeviceUpdate.browserLanguage = String(deviceInfo.browserLanguage).slice(0, 32);
+    }
 
-  const sanitizedBattery = sanitizeBatteryInfo(deviceInfo.battery, now);
-  if (sanitizedBattery) {
-    safeDeviceUpdate.battery = sanitizedBattery;
+    const sanitizedLocation = sanitizePermittedLocation(
+      deviceInfo.location,
+      normalizedLocationStatus,
+      now
+    );
+    if (sanitizedLocation) {
+      safeDeviceUpdate.location = sanitizedLocation;
+    }
+
+    const sanitizedBattery = sanitizeBatteryInfo(deviceInfo.battery, now);
+    if (sanitizedBattery) {
+      safeDeviceUpdate.battery = sanitizedBattery;
+    }
   }
 
   await Visitor.findOneAndUpdate(
@@ -175,15 +225,25 @@ export const recordAnalyticsEvent = asyncHandler(async (req, res) => {
     { upsert: true, new: true, runValidators: true }
   );
 
+  const cleanMeta = sanitizeMetadata(metadata);
+  if (permission.mode === 'anonymous') {
+    delete cleanMeta.referrer;
+    if (eventType === 'location_permission') {
+      delete cleanMeta.city;
+      delete cleanMeta.country;
+    }
+  }
+
   const event = await AnalyticsEvent.create({
     visitorId,
     eventType,
     eventDate: now,
-    metadata: sanitizeMetadata(metadata),
+    metadata: cleanMeta,
   });
 
   return res.status(201).json({
     success: true,
+    analyticsMode: permission.mode,
     event: {
       id: event._id,
       visitorId: event.visitorId,

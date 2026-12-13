@@ -27,6 +27,7 @@ router.post(
       .isIn(['Mobile', 'Tablet', 'Desktop', 'Unknown']),
     body('deviceInfo.location').optional().isObject(),
     body('deviceInfo.battery').optional().isObject(),
+    body('analyticsScope').optional().isIn(['consented', 'anonymous']),
     body('metadata').optional().isObject(),
   ],
   validateRequest,

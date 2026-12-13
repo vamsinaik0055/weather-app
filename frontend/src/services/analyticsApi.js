@@ -65,19 +65,32 @@ export async function deleteAnalyticsProfile(visitorId) {
   }
 }
 
-export function sendAnalyticsEvent({ visitorId, eventType, deviceInfo, metadata }) {
+export function sendAnalyticsEvent({
+  visitorId,
+  eventType,
+  analyticsScope = 'anonymous',
+  deviceInfo,
+  metadata,
+}) {
   return safePost('/analytics/events', {
     visitorId,
     eventType,
+    analyticsScope,
     deviceInfo,
     metadata,
   });
 }
 
-export function sendWeatherSearchEvent({ visitorId, city, country }) {
+export function sendWeatherSearchEvent({
+  visitorId,
+  city,
+  country,
+  analyticsScope = 'anonymous',
+}) {
   return safePost('/weather-searches', {
     visitorId,
     city,
     country,
+    analyticsScope,
   });
 }

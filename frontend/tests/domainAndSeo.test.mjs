@@ -1,6 +1,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildDocumentMeta, getRoutesForSiteMode, resolveSiteMode } from '../src/utils/siteMode.js';
+import {
+  buildDocumentMeta,
+  getRoutesForSiteMode,
+  resolveAnalyticsPolicy,
+  resolveSiteMode,
+} from '../src/utils/siteMode.js';
 import { shouldAutoRequestLocation } from '../src/services/locationService.js';
 
 describe('Two-domain site separation, SEO metadata, and auto-location startup', () => {
@@ -75,5 +80,23 @@ describe('Two-domain site separation, SEO metadata, and auto-location startup', 
     assert.equal(shouldAutoRequestLocation('unsupported', true), true);
     assert.equal(shouldAutoRequestLocation('denied', true), false);
     assert.equal(shouldAutoRequestLocation('prompt', false), false);
+  });
+
+  it('respects privacy signals, opt-out, and explicit-consent rules in analytics policy', () => {
+    assert.equal(resolveAnalyticsPolicy({ consentStatus: 'unset' }), 'anonymous');
+    assert.equal(resolveAnalyticsPolicy({ consentStatus: 'granted' }), 'consented');
+    assert.equal(resolveAnalyticsPolicy({ consentStatus: 'declined' }), 'disabled');
+    assert.equal(resolveAnalyticsPolicy({ consentStatus: 'withdrawn' }), 'disabled');
+    assert.equal(resolveAnalyticsPolicy({ consentStatus: 'unset', isDntEnabled: true }), 'disabled');
+    assert.equal(resolveAnalyticsPolicy({ consentStatus: 'unset', isGpcEnabled: true }), 'disabled');
+    assert.equal(
+      resolveAnalyticsPolicy({ consentStatus: 'unset', requireExplicitConsent: true }),
+      'disabled'
+    );
+    // Explicit consent overrides default requirement when user opts in via Privacy Policy
+    assert.equal(
+      resolveAnalyticsPolicy({ consentStatus: 'granted', requireExplicitConsent: true }),
+      'consented'
+    );
   });
 });

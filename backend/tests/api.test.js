@@ -504,6 +504,139 @@ describe('Admin Auth, Consent Gate, Dashboard Stats & Visitor Management', () =>
     }
   });
 
+  it('supports minimal anonymous mode when allowed while blocking GPS/battery, opt-outs, and DNT/GPC', async () => {
+    const origFindOne = ConsentRecord.findOne;
+    const origUpsert = Visitor.findOneAndUpdate;
+    const origCreate = AnalyticsEvent.create;
+    const origCreateSearch = WeatherSearch.create;
+    const origAllowAnon = env.allowAnonymousAnalytics;
+
+    try {
+      env.allowAnonymousAnalytics = true;
+      ConsentRecord.findOne = () => ({
+        sort: () => ({ select: () => ({ lean: async () => null }) }),
+      });
+
+      let savedAnonUpdate = null;
+      let savedAnonMeta = null;
+      Visitor.findOneAndUpdate = async (_query, update) => {
+        savedAnonUpdate = update.$set;
+        return { visitorId: 'v-anon-1', ...update.$set };
+      };
+      AnalyticsEvent.create = async (doc) => {
+        savedAnonMeta = doc.metadata;
+        return { _id: 'evt-anon', ...doc };
+      };
+
+      // Anonymous mode strips GPS location, battery, screen, OS, language, referrer, and location city
+      const rAnon = createMockRes();
+      await recordAnalyticsEvent(
+        {
+          headers: {},
+          body: {
+            visitorId: 'v-anon-1',
+            eventType: 'location_permission',
+            analyticsScope: 'anonymous',
+            deviceInfo: {
+              deviceCategory: 'Mobile',
+              browser: 'Chrome',
+              operatingSystem: 'Android',
+              screenResolution: '393x873',
+              browserLanguage: 'en-US',
+              locationPermissionStatus: 'granted',
+              location: {
+                latitude: 17.385,
+                longitude: 78.486,
+                address: 'Hyderabad',
+                city: 'Hyderabad',
+                state: 'Telangana',
+                country: 'India',
+              },
+              battery: { status: 'supported', levelPercent: 85, charging: true },
+            },
+            metadata: {
+              permissionStatus: 'granted',
+              city: 'Hyderabad',
+              country: 'India',
+              referrer: 'https://google.com',
+            },
+          },
+        },
+        rAnon,
+        () => {}
+      );
+      assert.equal(rAnon.code, 201);
+      assert.equal(rAnon.body.analyticsMode, 'anonymous');
+      assert.equal(savedAnonUpdate.deviceCategory, 'Mobile');
+      assert.equal(savedAnonUpdate.browser, 'Chrome');
+      assert.equal(savedAnonUpdate.locationPermissionStatus, 'granted');
+      assert.equal(savedAnonUpdate.location, undefined);
+      assert.equal(savedAnonUpdate.battery, undefined);
+      assert.equal(savedAnonUpdate.operatingSystem, undefined);
+      assert.equal(savedAnonUpdate.screenResolution, undefined);
+      assert.equal(savedAnonUpdate.browserLanguage, undefined);
+      assert.deepEqual(savedAnonMeta, { permissionStatus: 'granted' });
+
+      // Anonymous weather search allowed when policy permits
+      WeatherSearch.create = async (doc) => ({ searchId: 's-anon', ...doc });
+      const rSearchAnon = createMockRes();
+      await recordWeatherSearch(
+        { headers: {}, body: { visitorId: 'v-anon-1', city: 'Hyderabad', country: 'India', analyticsScope: 'anonymous' } },
+        rSearchAnon,
+        () => {}
+      );
+      assert.equal(rSearchAnon.code, 201);
+
+      // Blocked with 403 when DNT or Sec-GPC privacy signal is set
+      const rDnt = createMockRes();
+      await recordAnalyticsEvent(
+        { headers: { dnt: '1' }, body: { visitorId: 'v-anon-1', eventType: 'visit', analyticsScope: 'anonymous' } },
+        rDnt,
+        () => {}
+      );
+      assert.equal(rDnt.code, 403);
+
+      const rGpc = createMockRes();
+      await recordWeatherSearch(
+        { headers: { 'sec-gpc': '1' }, body: { visitorId: 'v-anon-1', city: 'Hyderabad', analyticsScope: 'anonymous' } },
+        rGpc,
+        () => {}
+      );
+      assert.equal(rGpc.code, 403);
+
+      // Blocked with 403 when visitor opted out ('declined' or 'withdrawn')
+      ConsentRecord.findOne = () => ({
+        sort: () => ({ select: () => ({ lean: async () => ({ consentStatus: 'declined' }) }) }),
+      });
+      const rOptOut = createMockRes();
+      await recordAnalyticsEvent(
+        { headers: {}, body: { visitorId: 'v-anon-1', eventType: 'visit', analyticsScope: 'anonymous' } },
+        rOptOut,
+        () => {}
+      );
+      assert.equal(rOptOut.code, 403);
+
+      // Blocked with 403 when ALLOW_ANONYMOUS_ANALYTICS=false (strict prior-consent mode)
+      ConsentRecord.findOne = () => ({
+        sort: () => ({ select: () => ({ lean: async () => null }) }),
+      });
+      env.allowAnonymousAnalytics = false;
+      const rStrict = createMockRes();
+      await recordAnalyticsEvent(
+        { headers: {}, body: { visitorId: 'v-anon-1', eventType: 'visit', analyticsScope: 'anonymous' } },
+        rStrict,
+        () => {}
+      );
+      assert.equal(rStrict.code, 403);
+    } finally {
+      ConsentRecord.findOne = origFindOne;
+      Visitor.findOneAndUpdate = origUpsert;
+      AnalyticsEvent.create = origCreate;
+      WeatherSearch.create = origCreateSearch;
+      env.allowAnonymousAnalytics = origAllowAnon;
+    }
+  });
+
   it('computes dashboard stats, visitor filters, CSV export, deletion, and retention', async () => {
     const filter = buildVisitorFilterQuery({
       search: 'v-1',

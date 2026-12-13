@@ -32,6 +32,9 @@ const BUILD_SITE_MODE = HAS_VITE_ENV ? import.meta.env.VITE_SITE_MODE : '';
 const BUILD_PUBLIC_SITE_URL = HAS_VITE_ENV ? import.meta.env.VITE_PUBLIC_SITE_URL : '';
 const BUILD_PUBLIC_HOSTS = HAS_VITE_ENV ? import.meta.env.VITE_PUBLIC_HOSTS : '';
 const BUILD_ADMIN_HOSTS = HAS_VITE_ENV ? import.meta.env.VITE_ADMIN_HOSTS : '';
+const BUILD_REQUIRE_EXPLICIT_CONSENT = HAS_VITE_ENV
+  ? import.meta.env.VITE_REQUIRE_EXPLICIT_ANALYTICS_CONSENT
+  : '';
 
 export function normalizeHostname(hostname = '') {
   return String(hostname)
@@ -153,4 +156,35 @@ export function buildDocumentMeta({
     robots,
     canonical,
   };
+}
+
+export function isExplicitAnalyticsConsentRequired() {
+  return String(BUILD_REQUIRE_EXPLICIT_CONSENT || '').trim().toLowerCase() === 'true';
+}
+
+/**
+ * Resolves effective analytics tier ('consented' | 'anonymous' | 'disabled'):
+ * - 'consented': visitor explicitly opted in via Privacy Policy
+ * - 'disabled': visitor opted out/withdrew, browser sent DNT/GPC, or strict prior-consent is required
+ * - 'anonymous': default privacy-friendly anonymous telemetry where legally permitted
+ */
+export function resolveAnalyticsPolicy({
+  consentStatus = 'unset',
+  isDntEnabled = false,
+  isGpcEnabled = false,
+  requireExplicitConsent = false,
+} = {}) {
+  if (consentStatus === 'granted') {
+    return 'consented';
+  }
+  if (
+    consentStatus === 'declined' ||
+    consentStatus === 'withdrawn' ||
+    isDntEnabled ||
+    isGpcEnabled ||
+    requireExplicitConsent
+  ) {
+    return 'disabled';
+  }
+  return 'anonymous';
 }

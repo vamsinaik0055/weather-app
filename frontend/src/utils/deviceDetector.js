@@ -57,6 +57,31 @@ export function normalizeLocationPermissionStatus(status) {
   return VALID_LOCATION_STATUSES.has(status) ? status : 'unknown';
 }
 
+/**
+ * Collects minimal, non-sensitive device info for default anonymous analytics
+ * (device category, browser family, and permission outcome flag only).
+ * Never reads battery, GPS coordinates, screen resolution, OS, or language.
+ */
+export function collectAnonymousDeviceInfo(locationPermissionStatus = 'unknown') {
+  const safeLocationStatus = normalizeLocationPermissionStatus(locationPermissionStatus);
+  if (typeof navigator === 'undefined' || typeof window === 'undefined') {
+    return {
+      deviceCategory: 'Unknown',
+      browser: 'Unknown',
+      locationPermissionStatus: safeLocationStatus,
+    };
+  }
+  return {
+    deviceCategory: estimateDeviceCategory(
+      navigator.userAgent || '',
+      navigator.maxTouchPoints || 0,
+      window.screen?.width || 0
+    ),
+    browser: estimateBrowserName(navigator.userAgent || ''),
+    locationPermissionStatus: safeLocationStatus,
+  };
+}
+
 export function collectPermittedDeviceInfo(
   locationPermissionStatus = 'unknown',
   { locationDetails = null, batteryInfo = null } = {}

@@ -21,6 +21,7 @@ export const env = {
     .filter(Boolean),
   mongoUri: process.env.MONGODB_URI || '',
   dataRetentionDays: Math.max(1, Number(process.env.DATA_RETENTION_DAYS) || 90),
+  allowAnonymousAnalytics: process.env.ALLOW_ANONYMOUS_ANALYTICS !== 'false',
   jwtSecret: process.env.JWT_SECRET || ephemeralDevSecret,
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '8h',
   cookieName: process.env.COOKIE_NAME || 'weather_admin_session',

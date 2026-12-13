@@ -21,15 +21,22 @@ export default function PrivacyPolicyPage() {
   const publicSiteUrl = getPublicSiteUrl();
   const {
     consentStatus,
+    analyticsPolicy,
     visitorId,
     grantConsent,
+    declineConsent,
     withdrawConsent,
   } = useAnalyticsConsent();
   const [actionMessage, setActionMessage] = useState('');
 
   const handleGrant = async () => {
     await grantConsent();
-    setActionMessage('Optional analytics consent has been enabled.');
+    setActionMessage('Detailed optional analytics consent has been enabled.');
+  };
+
+  const handleOptOut = async () => {
+    await declineConsent();
+    setActionMessage('Analytics have been disabled. Weather continues to work normally.');
   };
 
   const handleWithdraw = async () => {
@@ -95,19 +102,20 @@ export default function PrivacyPolicyPage() {
             </section>
 
             <section className="privacy-section">
-              <h2>2. Optional Visitor Analytics &amp; Why We Collect It</h2>
+              <h2>2. Privacy-Friendly Analytics &amp; Optional Details</h2>
               <p>
-                Analytics are completely optional and turned off until you choose{' '}
-                <strong>Allow Analytics</strong>. We use aggregated analytics solely to understand
-                which screen sizes, browsers, and city forecasts visitors use most so we can keep
-                Weather reliable and fast. When consented, we record only:
+                Weather loads immediately without any blocking analytics popup. Where legally
+                permitted (and unless you enable Do Not Track, Global Privacy Control, or opt out
+                below), we use minimal anonymous usage metrics (device category, browser family,
+                and searched city names) to keep Weather fast and reliable—<strong>without</strong>{' '}
+                collecting GPS coordinates, battery level, screen size, or OS details.
+              </p>
+              <p style={{ marginTop: '10px' }}>
+                Only when you explicitly grant detailed consent below do we also record:
               </p>
               <ul>
                 <li>A random Visitor ID generated in your browser</li>
-                <li>Estimated device category (Mobile, Tablet, or Desktop)</li>
-                <li>Estimated browser name and operating system</li>
-                <li>Screen resolution, preferred browser language, and referring site</li>
-                <li>Visit date/time, location permission outcome, and searched city names</li>
+                <li>Estimated operating system, screen resolution, language, and referring site</li>
                 <li>
                   Optional battery percentage and charging state (with timestamp) only if your
                   browser supports the Battery Status API (otherwise recorded as &ldquo;Not
@@ -120,7 +128,8 @@ export default function PrivacyPolicyPage() {
               </ul>
               <p>
                 We <strong>never</strong> collect passwords, contacts, files, messages, or exact
-                hardware phone models.
+                hardware phone models, and all weather features work normally even with analytics
+                completely disabled.
               </p>
             </section>
 
@@ -143,17 +152,25 @@ export default function PrivacyPolicyPage() {
 
               <div className="privacy-controls">
                 <p className="privacy-controls__status">
-                  Current Analytics Status:{' '}
-                  <strong>{consentStatus.toUpperCase()}</strong>
+                  Active Analytics Mode:{' '}
+                  <strong>{analyticsPolicy.toUpperCase()}</strong> (Consent Status:{' '}
+                  <strong>{consentStatus.toUpperCase()}</strong>)
                   {visitorId ? ` (Visitor ID: ${visitorId.slice(0, 8)}...)` : ''}
                 </p>
 
                 <div className="privacy-controls__buttons">
                   {consentStatus !== 'granted' ? (
-                    <button type="button" className="btn-pill btn-pill--primary" onClick={handleGrant}>
-                      <CheckCircle2 size={16} aria-hidden="true" />
-                      <span>Allow Optional Analytics</span>
-                    </button>
+                    <>
+                      <button type="button" className="btn-pill btn-pill--primary" onClick={handleGrant}>
+                        <CheckCircle2 size={16} aria-hidden="true" />
+                        <span>Enable Detailed Analytics</span>
+                      </button>
+                      {analyticsPolicy !== 'disabled' && (
+                        <button type="button" className="btn-pill" onClick={handleOptOut}>
+                          Opt Out of Analytics
+                        </button>
+                      )}
+                    </>
                   ) : (
                     <button type="button" className="btn-pill" onClick={handleWithdraw}>
                       Withdraw Consent
