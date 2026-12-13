@@ -74,6 +74,18 @@ const visitorSchema = new mongoose.Schema(
       country: { type: String, trim: true, maxlength: 100, default: '' },
       updatedAt: { type: Date, default: null },
     },
+    ipLocation: {
+      city: { type: String, trim: true, maxlength: 100, default: '' },
+      state: { type: String, trim: true, maxlength: 100, default: '' },
+      country: { type: String, trim: true, maxlength: 100, default: '' },
+      source: { type: String, trim: true, maxlength: 100, default: 'Unavailable' },
+      status: {
+        type: String,
+        enum: ['resolved', 'unavailable', 'not_collected'],
+        default: 'not_collected',
+      },
+      updatedAt: { type: Date, default: null },
+    },
     battery: {
       status: {
         type: String,

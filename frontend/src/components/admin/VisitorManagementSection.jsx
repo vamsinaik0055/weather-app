@@ -52,7 +52,12 @@ function formatVisitorLocationCell(v) {
     if (typeof v.location?.latitude === 'number' && typeof v.location?.longitude === 'number') {
       return `${v.location.latitude.toFixed(3)}, ${v.location.longitude.toFixed(3)}`;
     }
-    return 'Granted';
+  }
+  if (
+    v.ipLocation?.status === 'resolved' &&
+    (v.ipLocation.city || v.ipLocation.state || v.ipLocation.country)
+  ) {
+    return `${[v.ipLocation.city, v.ipLocation.state, v.ipLocation.country].filter(Boolean).join(', ')} (IP)`;
   }
   return formatLocationStatusLabel(v.locationPermissionStatus);
 }
@@ -72,7 +77,11 @@ function formatBatteryCell(vOrBattery) {
  * Full Visitor Management & Reports table with search, multi-filters,
  * column sorting, pagination, CSV export, retention cleanup, and row deletion.
  */
-export default function VisitorManagementSection({ onAuthExpired, onDataChanged }) {
+export default function VisitorManagementSection({
+  onAuthExpired,
+  onDataChanged,
+  refreshTrigger = 0,
+}) {
   const [search, setSearch] = useState('');
   const [deviceCategory, setDeviceCategory] = useState('All');
   const [browser, setBrowser] = useState('All');
@@ -90,46 +99,50 @@ export default function VisitorManagementSection({ onAuthExpired, onDataChanged 
   const [statusMessage, setStatusMessage] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
 
-  const loadVisitors = useCallback(async () => {
-    setIsLoading(true);
-    setErrorMessage('');
-    try {
-      const data = await fetchVisitors({
-        search,
-        deviceCategory,
-        browser,
-        operatingSystem,
-        startDate,
-        endDate,
-        sortBy,
-        sortOrder,
-        page,
-        limit: 10,
-      });
-      setVisitors(data.visitors || []);
-      setPagination(data.pagination || { page: 1, limit: 10, total: 0, totalPages: 1 });
-      setFilterOptions(data.filterOptions || { browsers: [], operatingSystems: [] });
-    } catch (error) {
-      if (error.status === 401) {
-        onAuthExpired?.();
-        return;
+  const loadVisitors = useCallback(
+    async ({ silent = false } = {}) => {
+      if (!silent) {
+        setIsLoading(true);
       }
-      setErrorMessage(error.message || 'Unable to load visitor records.');
-    } finally {
-      setIsLoading(false);
+      setErrorMessage('');
+      try {
+        const data = await fetchVisitors({
+          search,
+          deviceCategory,
+          browser,
+          operatingSystem,
+          startDate,
+          endDate,
+          sortBy,
+          sortOrder,
+          page,
+          limit: 10,
+        });
+        setVisitors(data.visitors || []);
+        setPagination(data.pagination || { page: 1, limit: 10, total: 0, totalPages: 1 });
+        setFilterOptions(data.filterOptions || { browsers: [], operatingSystems: [] });
+      } catch (error) {
+        if (error.status === 401) {
+          onAuthExpired?.();
+          return;
+        }
+        if (!silent) {
+          setErrorMessage(error.message || 'Unable to load visitor records.');
+        }
+      } finally {
+        if (!silent) {
+          setIsLoading(false);
+        }
+      }
+    },
+    [search, deviceCategory, browser, operatingSystem, startDate, endDate, sortBy, sortOrder, page, onAuthExpired]
+  );
+
+  useEffect(() => {
+    if (refreshTrigger > 0) {
+      loadVisitors({ silent: true });
     }
-  }, [
-    search,
-    deviceCategory,
-    browser,
-    operatingSystem,
-    startDate,
-    endDate,
-    sortBy,
-    sortOrder,
-    page,
-    onAuthExpired,
-  ]);
+  }, [refreshTrigger, loadVisitors]);
 
   useEffect(() => {
     const timer = window.setTimeout(loadVisitors, 200);

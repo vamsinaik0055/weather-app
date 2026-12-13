@@ -131,10 +131,17 @@ export function useAutoLocation({ onLocationResolved }) {
     };
   }, [fetchCurrentLocationWeather]);
 
+  const markLocationDenied = useCallback(() => {
+    setResolvedLocationDetails(null);
+    setLocationStatus('denied');
+    setLocationError(LOCATION_MESSAGES.denied);
+  }, []);
+
   return {
     locationStatus,
     locationError,
     resolvedLocationDetails,
     requestLocation: fetchCurrentLocationWeather,
+    markLocationDenied,
   };
 }

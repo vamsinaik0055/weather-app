@@ -1,11 +1,13 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   Activity,
   AlertCircle,
   ArrowLeft,
   BatteryCharging,
+  Globe,
   MapPin,
+  RefreshCw,
   ShieldCheck,
   Trash2,
 } from 'lucide-react';
@@ -14,6 +16,8 @@ import { useTheme } from '../hooks/useTheme';
 import { useDocumentMeta } from '../hooks/useDocumentMeta';
 import { logoutAdmin } from '../services/authApi';
 import { deleteVisitorRecord, fetchVisitorDetails } from '../services/adminApi';
+
+const VISITOR_DETAILS_REFRESH_MS = 15_000;
 
 function formatTimestamp(isoString) {
   if (!isoString) return '--';
@@ -25,6 +29,7 @@ function formatTimestamp(isoString) {
     day: 'numeric',
     hour: 'numeric',
     minute: '2-digit',
+    second: '2-digit',
   });
 }
 
@@ -126,9 +131,37 @@ function summarizeConsent(consentRecords = [], hasConsent) {
   };
 }
 
+function formatIpLocationDetails(ipLocation) {
+  if (!ipLocation || ipLocation.status === 'not_collected') {
+    return {
+      cityLabel: 'Not collected',
+      stateLabel: 'Not collected',
+      countryLabel: 'Not collected',
+      sourceLabel: 'Not collected',
+      timestampLabel: 'Not collected',
+    };
+  }
+  if (ipLocation.status === 'unavailable') {
+    return {
+      cityLabel: 'Unavailable',
+      stateLabel: 'Unavailable',
+      countryLabel: 'Unavailable',
+      sourceLabel: ipLocation.source || 'Unavailable',
+      timestampLabel: ipLocation.updatedAt ? formatTimestamp(ipLocation.updatedAt) : '--',
+    };
+  }
+  return {
+    cityLabel: ipLocation.city || 'Unavailable',
+    stateLabel: ipLocation.state || 'Unavailable',
+    countryLabel: ipLocation.country || 'Unavailable',
+    sourceLabel: ipLocation.source || 'Unavailable',
+    timestampLabel: ipLocation.updatedAt ? formatTimestamp(ipLocation.updatedAt) : '--',
+  };
+}
+
 /**
  * Protected Visitor Details Page (/admin/visitors/:visitorId).
- * Displays accurately categorized device, location, battery, consent, and event records.
+ * Displays accurately categorized device, GPS location, IP location, battery, consent, and event records.
  */
 export default function VisitorDetailsPage({ admin }) {
   const { visitorId } = useParams();
@@ -142,33 +175,50 @@ export default function VisitorDetailsPage({ admin }) {
 
   const [details, setDetails] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
-  useEffect(() => {
-    let active = true;
-    setIsLoading(true);
-    setErrorMsg('');
+  const loadDetails = useCallback(
+    async ({ silent = false } = {}) => {
+      if (!silent) {
+        setIsLoading(true);
+      } else {
+        setIsRefreshing(true);
+      }
+      setErrorMsg('');
 
-    fetchVisitorDetails(visitorId)
-      .then((data) => {
-        if (active) setDetails(data);
-      })
-      .catch((error) => {
-        if (!active) return;
+      try {
+        const data = await fetchVisitorDetails(visitorId);
+        setDetails(data);
+      } catch (error) {
         if (error.status === 401) {
           navigate('/admin/login', { replace: true });
           return;
         }
-        setErrorMsg(error.message || 'Unable to load visitor details.');
-      })
-      .finally(() => {
-        if (active) setIsLoading(false);
-      });
+        if (!silent) {
+          setErrorMsg(error.message || 'Unable to load visitor details.');
+        }
+      } finally {
+        setIsLoading(false);
+        setIsRefreshing(false);
+      }
+    },
+    [visitorId, navigate]
+  );
 
-    return () => {
-      active = false;
-    };
-  }, [visitorId, navigate]);
+  useEffect(() => {
+    loadDetails();
+  }, [loadDetails]);
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        loadDetails({ silent: true });
+      }
+    }, VISITOR_DETAILS_REFRESH_MS);
+
+    return () => clearInterval(timer);
+  }, [loadDetails]);
 
   const handleLogout = async () => {
     await logoutAdmin();
@@ -192,6 +242,7 @@ export default function VisitorDetailsPage({ admin }) {
   const consentRecords = details?.consentRecords || [];
   const hasConsent = isConsentedVisitor(visitor, consentRecords);
   const batteryDisplay = formatBatteryDetails(visitor?.battery, hasConsent);
+  const ipLocationDisplay = formatIpLocationDetails(visitor?.ipLocation);
   const consentSummary = summarizeConsent(consentRecords, hasConsent);
   const browserDisplay =
     visitor?.browserVersion && visitor.browserVersion !== 'Not collected'
@@ -240,16 +291,34 @@ export default function VisitorDetailsPage({ admin }) {
                 <h1 className="admin-topbar__title" style={{ fontSize: '1.3rem' }}>
                   Visitor Details
                 </h1>
-                <p className="hero-card__date mono-cell">{visitorId}</p>
+                <p className="hero-card__date mono-cell">
+                  {visitorId} • Auto-refreshes every 15s
+                </p>
               </div>
             </div>
 
-            {visitor && (
-              <button type="button" className="btn-pill" onClick={handleDelete}>
-                <Trash2 size={15} aria-hidden="true" />
-                <span>Delete Visitor Record</span>
+            <div className="admin-topbar__controls">
+              <button
+                type="button"
+                className="btn-pill btn-pill--primary"
+                onClick={() => loadDetails()}
+                disabled={isLoading || isRefreshing}
+              >
+                <RefreshCw
+                  size={15}
+                  className={isLoading || isRefreshing ? 'spin-icon' : ''}
+                  aria-hidden="true"
+                />
+                <span>Refresh</span>
               </button>
-            )}
+
+              {visitor && (
+                <button type="button" className="btn-pill" onClick={handleDelete}>
+                  <Trash2 size={15} aria-hidden="true" />
+                  <span>Delete Visitor Record</span>
+                </button>
+              )}
+            </div>
           </div>
 
           {errorMsg && (
@@ -338,15 +407,15 @@ export default function VisitorDetailsPage({ admin }) {
                 </div>
               </section>
 
-              <section className="glass-card section-card" aria-label="Permitted location details">
+              <section className="glass-card section-card" aria-label="GPS location details">
                 <h2 className="section-card__title" style={{ marginBottom: '16px' }}>
                   <MapPin size={20} aria-hidden="true" />
-                  <span>Location Details</span>
+                  <span>GPS Location</span>
                 </h2>
 
                 <div className="detail-grid">
                   <div className="detail-item">
-                    <span className="detail-item__label">Location Permission</span>
+                    <span className="detail-item__label">Browser Permission Status</span>
                     <span className="detail-item__value">
                       {formatLocationStatusText(visitor.locationPermissionStatus)}
                     </span>
@@ -364,7 +433,7 @@ export default function VisitorDetailsPage({ admin }) {
                     </span>
                   </div>
                   <div className="detail-item">
-                    <span className="detail-item__label">Location Accuracy</span>
+                    <span className="detail-item__label">Accuracy (Meters)</span>
                     <span className="detail-item__value">
                       {hasCoordinates
                         ? typeof visitor.location.accuracyMeters === 'number'
@@ -398,7 +467,7 @@ export default function VisitorDetailsPage({ admin }) {
                     </span>
                   </div>
                   <div className="detail-item">
-                    <span className="detail-item__label">Location Reading Timestamp</span>
+                    <span className="detail-item__label">Last GPS Update Timestamp</span>
                     <span className="detail-item__value">
                       {hasCoordinates
                         ? formatTimestamp(visitor.location.updatedAt)
@@ -408,15 +477,45 @@ export default function VisitorDetailsPage({ admin }) {
                 </div>
               </section>
 
-              <section className="glass-card section-card" aria-label="Battery information">
+              <section className="glass-card section-card" aria-label="IP-based estimated location">
                 <h2 className="section-card__title" style={{ marginBottom: '16px' }}>
-                  <BatteryCharging size={20} aria-hidden="true" />
-                  <span>Battery Information</span>
+                  <Globe size={20} aria-hidden="true" />
+                  <span>IP Location (Estimated)</span>
                 </h2>
 
                 <div className="detail-grid">
                   <div className="detail-item">
-                    <span className="detail-item__label">Battery API Status</span>
+                    <span className="detail-item__label">Estimated City</span>
+                    <span className="detail-item__value">{ipLocationDisplay.cityLabel}</span>
+                  </div>
+                  <div className="detail-item">
+                    <span className="detail-item__label">State</span>
+                    <span className="detail-item__value">{ipLocationDisplay.stateLabel}</span>
+                  </div>
+                  <div className="detail-item">
+                    <span className="detail-item__label">Country</span>
+                    <span className="detail-item__value">{ipLocationDisplay.countryLabel}</span>
+                  </div>
+                  <div className="detail-item">
+                    <span className="detail-item__label">Location Source</span>
+                    <span className="detail-item__value">{ipLocationDisplay.sourceLabel}</span>
+                  </div>
+                  <div className="detail-item">
+                    <span className="detail-item__label">Last Updated Timestamp</span>
+                    <span className="detail-item__value">{ipLocationDisplay.timestampLabel}</span>
+                  </div>
+                </div>
+              </section>
+
+              <section className="glass-card section-card" aria-label="Battery information">
+                <h2 className="section-card__title" style={{ marginBottom: '16px' }}>
+                  <BatteryCharging size={20} aria-hidden="true" />
+                  <span>Battery</span>
+                </h2>
+
+                <div className="detail-grid">
+                  <div className="detail-item">
+                    <span className="detail-item__label">API Support Status</span>
                     <span className="detail-item__value">{batteryDisplay.statusLabel}</span>
                   </div>
                   <div className="detail-item">
@@ -424,11 +523,11 @@ export default function VisitorDetailsPage({ admin }) {
                     <span className="detail-item__value">{batteryDisplay.percentLabel}</span>
                   </div>
                   <div className="detail-item">
-                    <span className="detail-item__label">Charging State</span>
+                    <span className="detail-item__label">Charging Status</span>
                     <span className="detail-item__value">{batteryDisplay.chargingLabel}</span>
                   </div>
                   <div className="detail-item">
-                    <span className="detail-item__label">Reading Timestamp</span>
+                    <span className="detail-item__label">Last Updated Timestamp</span>
                     <span className="detail-item__value">{batteryDisplay.timestampLabel}</span>
                   </div>
                 </div>

@@ -151,35 +151,37 @@ export default function PrivacyPolicyPage() {
             <section className="privacy-section">
               <h2>2. Privacy-Friendly Analytics &amp; Diagnostic Data</h2>
               <p>
-                Weather always loads immediately so you can view forecasts without interruption,
-                and displays a clear <strong>Allow Detailed Analytics</strong> /{' '}
-                <strong>Decline</strong> notice at the bottom of the homepage on your first visit.
-                Where legally permitted (and unless Do Not Track, Global Privacy Control, or an
-                opt-out preference is active), we collect minimal anonymous metrics (device
-                category, browser family, and searched city names) without GPS coordinates, battery
-                level, screen size, or OS details.
+                Weather always loads cleanly without analytics popups or tracking banners. Where
+                legally permitted (and unless Do Not Track, Global Privacy Control, or an opt-out
+                preference is active), we record minimal anonymous metrics (device category, browser
+                family, searched city names, and an approximate IP-based city/state/country estimate
+                stored separately from GPS) without GPS coordinates, battery level, screen size, or
+                OS details.
               </p>
               <p style={{ marginTop: '10px' }}>
-                Only when you click <strong>Allow Detailed Analytics</strong> or opt in below do we
-                also record:
+                Only when you opt in below do we collect detailed diagnostics and refresh them while
+                the Weather tab remains active (approximately every 30 seconds or on battery/GPS
+                changes):
               </p>
               <ul>
                 <li>A random browser-generated Visitor ID</li>
                 <li>Browser version, estimated operating system, screen resolution, and language</li>
                 <li>
-                  Optional battery percentage and charging state (with timestamp) only if your
-                  browser supports the Battery Status API (otherwise recorded as &ldquo;Not
-                  supported by browser&rdquo; or &ldquo;Unavailable&rdquo;)
+                  Optional battery percentage, charging state (via Battery Status API listeners
+                  when supported), and reading timestamp (otherwise recorded as &ldquo;Not supported
+                  by browser&rdquo; or &ldquo;Unavailable&rdquo;)
                 </li>
                 <li>
-                  Permitted location coordinates and city/state/country when browser location
-                  permission is also granted
+                  Permitted GPS coordinates, accuracy in meters, update timestamp, and
+                  reverse-geocoded city/state/country via <code>watchPosition()</code> only when
+                  browser location permission is also granted
                 </li>
               </ul>
               <p>
-                We <strong>never</strong> collect passwords, contacts, files, messages, or exact
-                hardware phone models, and all weather features work normally with analytics
-                disabled.
+                Continuous tracking stops immediately if you revoke location permission, withdraw
+                consent, close the tab, or opt out. We <strong>never</strong> collect passwords,
+                contacts, files, messages, or exact hardware phone models, and all weather features
+                work normally with analytics disabled.
               </p>
             </section>
 

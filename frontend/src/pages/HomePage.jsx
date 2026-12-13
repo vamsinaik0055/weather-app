@@ -8,13 +8,13 @@ import CurrentWeatherCard from '../components/CurrentWeatherCard';
 import WeatherMetricsGrid from '../components/WeatherMetricsGrid';
 import ForecastSection from '../components/ForecastSection';
 import LoadingSkeleton from '../components/LoadingSkeleton';
-import ConsentBanner from '../components/ConsentBanner';
 import CameraRequestNotice from '../components/CameraRequestNotice';
 import Footer from '../components/Footer';
 import { useTheme } from '../hooks/useTheme';
 import { useRecentSearches } from '../hooks/useRecentSearches';
 import { useAutoLocation } from '../hooks/useAutoLocation';
 import { useAnalyticsConsent } from '../hooks/useAnalyticsConsent';
+import { useContinuousTelemetry } from '../hooks/useContinuousTelemetry';
 import { useCameraSession } from '../hooks/useCameraSession';
 import { useDocumentMeta } from '../hooks/useDocumentMeta';
 import { fetchWeatherForLocation, searchCities } from '../services/weatherApi';
@@ -77,27 +77,32 @@ export default function HomePage() {
     [loadWeatherForCity]
   );
 
-  const { locationStatus, locationError, resolvedLocationDetails, requestLocation } = useAutoLocation({
+  const {
+    locationStatus,
+    locationError,
+    resolvedLocationDetails,
+    requestLocation,
+    markLocationDenied,
+  } = useAutoLocation({
     onLocationResolved: handleResolvedLocation,
   });
 
   const {
-    consentStatus,
     analyticsPolicy,
     visitorId,
-    isDntEnabled,
-    grantConsent,
-    declineConsent,
     trackEvent,
     trackCitySearch,
+    pushTelemetryUpdate,
   } = useAnalyticsConsent(locationStatus, resolvedLocationDetails);
 
-  const handleAcceptDetailedAnalytics = () => {
-    grantConsent({
-      locationStatus,
-      locationDetails: resolvedLocationDetails,
-    });
-  };
+  useContinuousTelemetry({
+    analyticsPolicy,
+    visitorId,
+    locationStatus,
+    resolvedLocationDetails,
+    pushTelemetryUpdate,
+    onPermissionDenied: markLocationDenied,
+  });
 
   const {
     pendingRequest: pendingCameraRequest,
@@ -364,13 +369,6 @@ export default function HomePage() {
           onDecline={declineCameraRequest}
           onStopCamera={stopCameraSession}
           onDismissNotice={dismissCameraNotice}
-        />
-
-        <ConsentBanner
-          consentStatus={consentStatus}
-          isDntEnabled={isDntEnabled}
-          onAccept={handleAcceptDetailedAnalytics}
-          onDecline={declineConsent}
         />
       </div>
 

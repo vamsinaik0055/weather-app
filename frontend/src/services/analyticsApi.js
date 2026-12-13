@@ -1,4 +1,4 @@
-const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api';
+const API_BASE = import.meta.env?.VITE_API_BASE_URL || 'http://localhost:5000/api';
 const RETRY_DELAYS_MS = [1500, 3500];
 
 function wait(ms) {
@@ -78,6 +78,18 @@ export function sendAnalyticsEvent({
     analyticsScope,
     deviceInfo,
     metadata,
+  });
+}
+
+export function sendTelemetryUpdate({
+  visitorId,
+  analyticsScope = 'consented',
+  deviceInfo,
+}) {
+  return safePost('/analytics/telemetry', {
+    visitorId,
+    analyticsScope,
+    deviceInfo,
   });
 }
 

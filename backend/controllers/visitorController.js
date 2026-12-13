@@ -99,7 +99,7 @@ export const listVisitors = asyncHandler(async (req, res) => {
       .skip(skip)
       .limit(limit)
       .select(
-        'visitorId deviceCategory browser browserVersion collectionMode operatingSystem screenResolution browserLanguage deviceReadingAt locationPermissionStatus location battery firstVisit lastVisit'
+        'visitorId deviceCategory browser browserVersion collectionMode operatingSystem screenResolution browserLanguage deviceReadingAt locationPermissionStatus location ipLocation battery firstVisit lastVisit'
       )
       .lean(),
     Visitor.countDocuments(filter),
@@ -136,7 +136,7 @@ export const getVisitorDetails = asyncHandler(async (req, res) => {
   const [visitor, events, consentRecords] = await Promise.all([
     Visitor.findOne({ visitorId })
       .select(
-        'visitorId deviceCategory browser browserVersion collectionMode operatingSystem screenResolution browserLanguage deviceReadingAt locationPermissionStatus location battery firstVisit lastVisit'
+        'visitorId deviceCategory browser browserVersion collectionMode operatingSystem screenResolution browserLanguage deviceReadingAt locationPermissionStatus location ipLocation battery firstVisit lastVisit'
       )
       .lean(),
     AnalyticsEvent.find({ visitorId })
@@ -206,7 +206,7 @@ export const exportVisitorsCsv = asyncHandler(async (req, res) => {
     .sort({ [sortField]: sortDirection })
     .limit(5000)
     .select(
-      'visitorId deviceCategory browser browserVersion collectionMode operatingSystem screenResolution browserLanguage deviceReadingAt locationPermissionStatus location battery firstVisit lastVisit'
+      'visitorId deviceCategory browser browserVersion collectionMode operatingSystem screenResolution browserLanguage deviceReadingAt locationPermissionStatus location ipLocation battery firstVisit lastVisit'
     )
     .lean();
 
@@ -218,8 +218,10 @@ export const exportVisitorsCsv = asyncHandler(async (req, res) => {
     'Screen Resolution',
     'Browser Language',
     'Location Status',
-    'Location',
+    'GPS Location',
     'Location Accuracy (m)',
+    'IP Location',
+    'IP Source',
     'Battery',
     'First Visit',
     'Last Visit',
@@ -230,6 +232,13 @@ export const exportVisitorsCsv = asyncHandler(async (req, res) => {
       v.locationPermissionStatus === 'granted' && (v.location?.city || v.location?.country)
         ? [v.location.city, v.location.state, v.location.country].filter(Boolean).join(', ')
         : v.locationPermissionStatus || 'unknown';
+    const ipLocLabel =
+      v.ipLocation?.status === 'resolved' &&
+      (v.ipLocation.city || v.ipLocation.state || v.ipLocation.country)
+        ? [v.ipLocation.city, v.ipLocation.state, v.ipLocation.country].filter(Boolean).join(', ')
+        : v.ipLocation?.status === 'unavailable'
+          ? 'Unavailable'
+          : 'Not collected';
     const batLabel =
       v.battery?.status === 'supported' && typeof v.battery.levelPercent === 'number'
         ? `${v.battery.levelPercent}%${v.battery.charging ? ' (Charging)' : ''}`
@@ -251,6 +260,8 @@ export const exportVisitorsCsv = asyncHandler(async (req, res) => {
       v.locationPermissionStatus,
       locLabel,
       typeof v.location?.accuracyMeters === 'number' ? String(v.location.accuracyMeters) : '',
+      ipLocLabel,
+      v.ipLocation?.source || 'Unavailable',
       batLabel,
       v.firstVisit ? new Date(v.firstVisit).toISOString() : '',
       v.lastVisit ? new Date(v.lastVisit).toISOString() : '',

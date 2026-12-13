@@ -20,6 +20,8 @@ import { useDocumentMeta } from '../hooks/useDocumentMeta';
 import { logoutAdmin } from '../services/authApi';
 import { fetchDashboardStats } from '../services/adminApi';
 
+const DASHBOARD_AUTO_REFRESH_MS = 30_000;
+
 function KpiCard({ icon: Icon, label, value }) {
   return (
     <article className="glass-card kpi-card">
@@ -51,26 +53,47 @@ export default function AdminDashboardPage({ admin }) {
   const [stats, setStats] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
+  const [refreshTick, setRefreshTick] = useState(0);
 
-  const loadStats = useCallback(async () => {
-    setErrorMsg('');
-    setIsLoading(true);
-    try {
-      const data = await fetchDashboardStats({ range, startDate, endDate });
-      setStats(data);
-    } catch (error) {
-      if (error.status === 401) {
-        navigate('/admin/login', { replace: true });
-        return;
+  const loadStats = useCallback(
+    async ({ silent = false } = {}) => {
+      setErrorMsg('');
+      if (!silent) {
+        setIsLoading(true);
       }
-      setErrorMsg(error.message || 'Failed to load dashboard data.');
-    } finally {
-      setIsLoading(false);
-    }
-  }, [range, startDate, endDate, navigate]);
+      try {
+        const data = await fetchDashboardStats({ range, startDate, endDate });
+        setStats(data);
+      } catch (error) {
+        if (error.status === 401) {
+          navigate('/admin/login', { replace: true });
+          return;
+        }
+        if (!silent) {
+          setErrorMsg(error.message || 'Failed to load dashboard data.');
+        }
+      } finally {
+        if (!silent) {
+          setIsLoading(false);
+        }
+      }
+    },
+    [range, startDate, endDate, navigate]
+  );
 
   useEffect(() => {
     loadStats();
+  }, [loadStats]);
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        loadStats({ silent: true });
+        setRefreshTick((tick) => tick + 1);
+      }
+    }, DASHBOARD_AUTO_REFRESH_MS);
+
+    return () => clearInterval(timer);
   }, [loadStats]);
 
   const handleLogout = async () => {
@@ -143,7 +166,10 @@ export default function AdminDashboardPage({ admin }) {
               <button
                 type="button"
                 className="btn-pill btn-pill--primary"
-                onClick={loadStats}
+                onClick={() => {
+                  loadStats();
+                  setRefreshTick((tick) => tick + 1);
+                }}
                 disabled={isLoading}
               >
                 <RefreshCw
@@ -162,7 +188,7 @@ export default function AdminDashboardPage({ admin }) {
                 <AlertCircle size={18} aria-hidden="true" />
                 <span>{errorMsg}</span>
               </div>
-              <button type="button" className="btn-pill" onClick={loadStats}>
+              <button type="button" className="btn-pill" onClick={() => loadStats()}>
                 Retry
               </button>
             </div>
@@ -194,6 +220,7 @@ export default function AdminDashboardPage({ admin }) {
               <VisitorManagementSection
                 onAuthExpired={() => navigate('/admin/login', { replace: true })}
                 onDataChanged={loadStats}
+                refreshTrigger={refreshTick}
               />
 
               {/* Private Camera Requests Section */}

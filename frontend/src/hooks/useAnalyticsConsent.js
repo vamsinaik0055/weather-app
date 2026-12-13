@@ -3,6 +3,7 @@ import {
   deleteAnalyticsProfile,
   sendAnalyticsEvent,
   sendConsentDecision,
+  sendTelemetryUpdate,
   sendWeatherSearchEvent,
 } from '../services/analyticsApi';
 import {
@@ -354,6 +355,23 @@ export function useAnalyticsConsent(locationStatus = 'unknown', resolvedLocation
     [analyticsPolicy, visitorId, sendWithConsentRetry, trackEvent]
   );
 
+  const pushTelemetryUpdate = useCallback(
+    async (deviceInfo) => {
+      if (analyticsPolicy !== 'consented' || activeStatusRef.current !== 'granted') return;
+      const id = activeVisitorIdRef.current || visitorId;
+      if (!id) return;
+
+      await sendWithConsentRetry(id, () =>
+        sendTelemetryUpdate({
+          visitorId: id,
+          analyticsScope: 'consented',
+          deviceInfo,
+        })
+      );
+    },
+    [analyticsPolicy, visitorId, sendWithConsentRetry]
+  );
+
   return {
     consentStatus,
     analyticsPolicy,
@@ -365,5 +383,6 @@ export function useAnalyticsConsent(locationStatus = 'unknown', resolvedLocation
     withdrawConsent,
     trackEvent,
     trackCitySearch,
+    pushTelemetryUpdate,
   };
 }

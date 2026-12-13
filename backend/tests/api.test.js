@@ -15,7 +15,13 @@ import {
 } from '../models/index.js';
 import { loginAdmin, logoutAdmin } from '../controllers/authController.js';
 import { requireAdminAuth } from '../middleware/authMiddleware.js';
-import { recordAnalyticsEvent } from '../controllers/analyticsController.js';
+import { recordAnalyticsEvent, recordTelemetryUpdate } from '../controllers/analyticsController.js';
+import {
+  clearIpGeoCache,
+  extractClientIp,
+  isPrivateOrLocalIp,
+  resolveIpLocation,
+} from '../services/ipGeolocationService.js';
 import { saveConsentDecision } from '../controllers/consentController.js';
 import { recordWeatherSearch } from '../controllers/searchController.js';
 import { getAdminDashboardStats } from '../controllers/adminController.js';
@@ -1326,6 +1332,150 @@ describe('Admin Auth, Consent Gate, Dashboard Stats & Visitor Management', () =>
       ConsentRecord.findOne = origConsentFindOne;
       CameraRequest.updateMany = origCamUpdateMany;
       CameraRequest.findOne = origCamFindOne;
+    }
+  });
+
+  it('resolves coarse IP geolocation safely, handles fallback and private IPs, and rejects telemetry for opted-out visitors', async () => {
+    clearIpGeoCache();
+    assert.equal(extractClientIp({ headers: { 'x-forwarded-for': '::ffff:203.0.113.10, 10.0.0.1' } }), '203.0.113.10');
+    assert.equal(isPrivateOrLocalIp('127.0.0.1'), true);
+    assert.equal(isPrivateOrLocalIp('192.168.1.5'), true);
+    assert.equal(isPrivateOrLocalIp('8.8.8.8'), false);
+
+    const localRes = await resolveIpLocation({ ip: '127.0.0.1' });
+    assert.equal(localRes.status, 'unavailable');
+
+    const fallbackRes = await resolveIpLocation(
+      { headers: { 'x-forwarded-for': '8.8.8.8' } },
+      {
+        useCache: false,
+        fetchImpl: async (url) => {
+          if (url.includes('ipwho.is')) {
+            return { ok: false, json: async () => ({}) };
+          }
+          return {
+            ok: true,
+            json: async () => ({ city: 'Mountain View', region: 'California', country_name: 'United States' }),
+          };
+        },
+      }
+    );
+    assert.equal(fallbackRes.status, 'resolved');
+    assert.equal(fallbackRes.city, 'Mountain View');
+    assert.equal(fallbackRes.source, 'ipapi.co');
+
+    const origFindOneC = ConsentRecord.findOne;
+    const origFindOneV = Visitor.findOne;
+    const origUpsertV = Visitor.findOneAndUpdate;
+    const origCreateE = AnalyticsEvent.create;
+
+    try {
+      // Withdrawn/opted-out visitor cannot send telemetry updates
+      ConsentRecord.findOne = () => ({
+        sort: () => ({ select: () => ({ lean: async () => ({ consentStatus: 'withdrawn' }) }) }),
+      });
+      const rBlocked = createMockRes();
+      await recordTelemetryUpdate(
+        {
+          headers: {},
+          ip: '127.0.0.1',
+          body: { visitorId: 'v-tel-optout', analyticsScope: 'consented', deviceInfo: {} },
+        },
+        rBlocked,
+        () => {}
+      );
+      assert.equal(rBlocked.code, 403);
+
+      // Consented telemetry updates Visitor in-place without writing noisy AnalyticsEvent rows
+      ConsentRecord.findOne = () => ({
+        sort: () => ({ select: () => ({ lean: async () => ({ consentStatus: 'granted' }) }) }),
+      });
+
+      let eventCreateCount = 0;
+      AnalyticsEvent.create = async () => {
+        eventCreateCount += 1;
+        return {};
+      };
+
+      const storedVisitor = {
+        visitorId: 'v-tel-1',
+        location: {
+          latitude: 17.44,
+          longitude: 78.38,
+          accuracyMeters: 15,
+          city: 'Hyderabad',
+          state: 'Telangana',
+          country: 'India',
+          updatedAt: new Date(Date.now() - 30_000),
+        },
+        battery: {
+          status: 'supported',
+          levelPercent: 80,
+          charging: false,
+          updatedAt: new Date(Date.now() - 30_000),
+        },
+        ipLocation: {
+          status: 'resolved',
+          city: 'Hyderabad',
+          state: 'Telangana',
+          country: 'India',
+          source: 'ipwho.is',
+          updatedAt: new Date(Date.now() - 60_000),
+        },
+      };
+
+      Visitor.findOne = () => ({ select: () => ({ lean: async () => storedVisitor }) });
+      const updates = [];
+      Visitor.findOneAndUpdate = async (_q, update) => {
+        updates.push(update.$set);
+        return { visitorId: 'v-tel-1', ...update.$set };
+      };
+
+      const rTelOk = createMockRes();
+      await recordTelemetryUpdate(
+        {
+          headers: {},
+          ip: '127.0.0.1',
+          body: {
+            visitorId: 'v-tel-1',
+            analyticsScope: 'consented',
+            deviceInfo: {
+              deviceCategory: 'Mobile',
+              browser: 'Chrome',
+              locationPermissionStatus: 'granted',
+              location: {
+                latitude: 17.45,
+                longitude: 78.39,
+                accuracyMeters: 10,
+                city: 'Hyderabad',
+                state: 'Telangana',
+                country: 'India',
+                updatedAt: new Date(Date.now() - 5_000).toISOString(),
+              },
+              battery: {
+                status: 'supported',
+                levelPercent: 79,
+                charging: true,
+                updatedAt: new Date(Date.now() - 5_000).toISOString(),
+              },
+            },
+          },
+        },
+        rTelOk,
+        () => {}
+      );
+      assert.equal(rTelOk.code, 200);
+      assert.equal(eventCreateCount, 0);
+      assert.equal(updates[0].location.latitude, 17.45);
+      assert.equal(updates[0].battery.levelPercent, 79);
+      assert.equal(updates[0].battery.charging, true);
+      // Fresh IP location (<10 min) preserved without overwriting
+      assert.equal(updates[0].ipLocation, undefined);
+    } finally {
+      ConsentRecord.findOne = origFindOneC;
+      Visitor.findOne = origFindOneV;
+      Visitor.findOneAndUpdate = origUpsertV;
+      AnalyticsEvent.create = origCreateE;
     }
   });
 });

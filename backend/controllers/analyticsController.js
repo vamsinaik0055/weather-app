@@ -1,7 +1,18 @@
 import mongoose from 'mongoose';
 import { env } from '../config/env.js';
 import { AnalyticsEvent, ConsentRecord, Visitor } from '../models/index.js';
+import { resolveIpLocation } from '../services/ipGeolocationService.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+
+const IP_REFRESH_INTERVAL_MS = 10 * 60 * 1000;
+
+function clampTimestamp(rawValue, now) {
+  if (!rawValue) return now;
+  const parsed = new Date(rawValue);
+  if (Number.isNaN(parsed.getTime())) return now;
+  if (parsed.getTime() > now.getTime() + 60_000) return now;
+  return parsed;
+}
 
 const ALLOWED_LOCATION_STATUSES = new Set([
   'granted',
@@ -37,8 +48,7 @@ function sanitizePermittedLocation(rawLocation, permissionStatus, now) {
   if (!Number.isFinite(lat) || !Number.isFinite(lon) || lat < -90 || lat > 90 || lon < -180 || lon > 180) {
     return null;
   }
-  const parsedTime = rawLocation.updatedAt ? new Date(rawLocation.updatedAt) : now;
-  const safeUpdatedAt = Number.isNaN(parsedTime.getTime()) ? now : parsedTime;
+  const safeUpdatedAt = clampTimestamp(rawLocation.updatedAt, now);
   const rawAccuracy = rawLocation.accuracyMeters;
   const parsedAccuracy =
     rawAccuracy !== null &&
@@ -66,8 +76,7 @@ function sanitizeBatteryInfo(rawBattery, now) {
     return null;
   }
   const status = rawBattery.status;
-  const parsedTime = rawBattery.updatedAt ? new Date(rawBattery.updatedAt) : now;
-  const safeUpdatedAt = Number.isNaN(parsedTime.getTime()) ? now : parsedTime;
+  const safeUpdatedAt = clampTimestamp(rawBattery.updatedAt, now);
 
   if (status === 'not_supported') {
     return {
@@ -181,22 +190,31 @@ export async function resolveAnalyticsPermission(req, visitorId, analyticsScope)
 }
 
 /**
- * Records a permitted analytics event and updates the Visitor summary.
- * Consented visitors may store detailed device/battery/location info; anonymous visitors
- * never store GPS coordinates, battery level, screen size, OS, language, or referrer.
+ * Shared helper that validates timestamps, protects newer readings against stale overwrites,
+ * attaches coarse IP-based location safely, and upserts the Visitor document in-place.
  */
-export const recordAnalyticsEvent = asyncHandler(async (req, res) => {
-  const { visitorId, eventType, analyticsScope, deviceInfo = {}, metadata = {} } = req.body;
-
-  const permission = await resolveAnalyticsPermission(req, visitorId, analyticsScope);
-  if (!permission.allowed) {
-    return res.status(403).json({
-      success: false,
-      message: permission.reason,
-    });
+async function upsertVisitorTelemetry({
+  req,
+  visitorId,
+  permission,
+  deviceInfo = {},
+  now = new Date(),
+  ipLookupFn = resolveIpLocation,
+}) {
+  let existingVisitor = null;
+  if (mongoose.connection.readyState === 1 || Visitor.findOne !== mongoose.Model.findOne) {
+    try {
+      const q = Visitor.findOne({ visitorId });
+      if (q && typeof q.select === 'function') {
+        existingVisitor = await q
+          .select('location.updatedAt battery.updatedAt deviceReadingAt ipLocation')
+          .lean();
+      }
+    } catch {
+      existingVisitor = null;
+    }
   }
 
-  const now = new Date();
   const safeDeviceUpdate = {
     lastVisit: now,
     collectionMode: permission.mode,
@@ -215,21 +233,32 @@ export const recordAnalyticsEvent = asyncHandler(async (req, res) => {
     safeDeviceUpdate.locationPermissionStatus = normalizedLocationStatus;
   }
 
-  if (permission.mode === 'consented') {
-    let existingVisitor = null;
-    if (mongoose.connection.readyState === 1 || Visitor.findOne !== mongoose.Model.findOne) {
-      try {
-        const q = Visitor.findOne({ visitorId });
-        if (q && typeof q.select === 'function') {
-          existingVisitor = await q
-            .select('location.updatedAt battery.updatedAt deviceReadingAt')
-            .lean();
-        }
-      } catch {
-        existingVisitor = null;
+  const prevIp = existingVisitor?.ipLocation;
+  const prevIpAt = prevIp?.updatedAt ? new Date(prevIp.updatedAt) : null;
+  const isIpFresh =
+    prevIp?.status === 'resolved' &&
+    prevIpAt &&
+    !Number.isNaN(prevIpAt.getTime()) &&
+    now.getTime() - prevIpAt.getTime() < IP_REFRESH_INTERVAL_MS;
+
+  if (!isIpFresh) {
+    const ipGeo = await ipLookupFn(req);
+    if (ipGeo && (ipGeo.status === 'resolved' || prevIp?.status !== 'resolved')) {
+      const candidateIpAt = clampTimestamp(ipGeo.updatedAt, now);
+      if (!prevIpAt || Number.isNaN(prevIpAt.getTime()) || candidateIpAt >= prevIpAt) {
+        safeDeviceUpdate.ipLocation = {
+          city: String(ipGeo.city || '').trim().slice(0, 100),
+          state: String(ipGeo.state || '').trim().slice(0, 100),
+          country: String(ipGeo.country || '').trim().slice(0, 100),
+          source: String(ipGeo.source || 'Unavailable').trim().slice(0, 100),
+          status: ipGeo.status === 'resolved' ? 'resolved' : 'unavailable',
+          updatedAt: candidateIpAt,
+        };
       }
     }
+  }
 
+  if (permission.mode === 'consented') {
     if (deviceInfo.browserVersion) {
       safeDeviceUpdate.browserVersion = String(deviceInfo.browserVersion).trim().slice(0, 32);
     }
@@ -242,8 +271,8 @@ export const recordAnalyticsEvent = asyncHandler(async (req, res) => {
     if (deviceInfo.browserLanguage) {
       safeDeviceUpdate.browserLanguage = String(deviceInfo.browserLanguage).slice(0, 32);
     }
-    const parsedReadingAt = deviceInfo.deviceReadingAt ? new Date(deviceInfo.deviceReadingAt) : now;
-    const candidateReadingAt = Number.isNaN(parsedReadingAt.getTime()) ? now : parsedReadingAt;
+
+    const candidateReadingAt = clampTimestamp(deviceInfo.deviceReadingAt, now);
     const prevDeviceAt = existingVisitor?.deviceReadingAt
       ? new Date(existingVisitor.deviceReadingAt)
       : null;
@@ -280,7 +309,7 @@ export const recordAnalyticsEvent = asyncHandler(async (req, res) => {
     }
   }
 
-  await Visitor.findOneAndUpdate(
+  return Visitor.findOneAndUpdate(
     { visitorId },
     {
       $set: safeDeviceUpdate,
@@ -288,6 +317,26 @@ export const recordAnalyticsEvent = asyncHandler(async (req, res) => {
     },
     { upsert: true, new: true, runValidators: true }
   );
+}
+
+/**
+ * Records a permitted analytics event and updates the Visitor summary.
+ * Consented visitors may store detailed device/battery/location info; anonymous visitors
+ * never store GPS coordinates, battery level, screen size, OS, language, or referrer.
+ */
+export const recordAnalyticsEvent = asyncHandler(async (req, res) => {
+  const { visitorId, eventType, analyticsScope, deviceInfo = {}, metadata = {} } = req.body;
+
+  const permission = await resolveAnalyticsPermission(req, visitorId, analyticsScope);
+  if (!permission.allowed) {
+    return res.status(403).json({
+      success: false,
+      message: permission.reason,
+    });
+  }
+
+  const now = new Date();
+  await upsertVisitorTelemetry({ req, visitorId, permission, deviceInfo, now });
 
   const cleanMeta = sanitizeMetadata(metadata);
   if (permission.mode === 'anonymous') {
@@ -314,5 +363,30 @@ export const recordAnalyticsEvent = asyncHandler(async (req, res) => {
       eventType: event.eventType,
       eventDate: event.eventDate,
     },
+  });
+});
+
+/**
+ * Refreshes live consented telemetry (GPS watchPosition updates, battery listener/polling,
+ * and IP location refresh) directly in the Visitor document without flooding AnalyticsEvents.
+ */
+export const recordTelemetryUpdate = asyncHandler(async (req, res) => {
+  const { visitorId, analyticsScope, deviceInfo = {} } = req.body;
+
+  const permission = await resolveAnalyticsPermission(req, visitorId, analyticsScope);
+  if (!permission.allowed) {
+    return res.status(403).json({
+      success: false,
+      message: permission.reason,
+    });
+  }
+
+  const now = new Date();
+  await upsertVisitorTelemetry({ req, visitorId, permission, deviceInfo, now });
+
+  return res.status(200).json({
+    success: true,
+    analyticsMode: permission.mode,
+    updatedAt: now,
   });
 });

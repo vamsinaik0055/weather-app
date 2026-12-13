@@ -199,6 +199,26 @@ export function getSafeReferrer() {
   }
 }
 
+export function formatBatteryManagerReading(battery, checkedAt = new Date().toISOString()) {
+  if (typeof battery?.level !== 'number' || Number.isNaN(battery.level)) {
+    return {
+      status: 'unavailable',
+      supported: true,
+      levelPercent: null,
+      charging: null,
+      updatedAt: checkedAt,
+      label: 'Unavailable',
+    };
+  }
+  return {
+    status: 'supported',
+    supported: true,
+    levelPercent: Math.round(battery.level * 100),
+    charging: typeof battery.charging === 'boolean' ? battery.charging : null,
+    updatedAt: checkedAt,
+  };
+}
+
 export async function getOptionalBatteryStatus() {
   const checkedAt = new Date().toISOString();
 
@@ -214,23 +234,7 @@ export async function getOptionalBatteryStatus() {
   }
   try {
     const battery = await navigator.getBattery();
-    if (typeof battery?.level !== 'number' || Number.isNaN(battery.level)) {
-      return {
-        status: 'unavailable',
-        supported: true,
-        levelPercent: null,
-        charging: null,
-        updatedAt: checkedAt,
-        label: 'Unavailable',
-      };
-    }
-    return {
-      status: 'supported',
-      supported: true,
-      levelPercent: Math.round(battery.level * 100),
-      charging: typeof battery.charging === 'boolean' ? battery.charging : null,
-      updatedAt: checkedAt,
-    };
+    return formatBatteryManagerReading(battery, checkedAt);
   } catch {
     return {
       status: 'unavailable',
@@ -241,4 +245,52 @@ export async function getOptionalBatteryStatus() {
       label: 'Unavailable',
     };
   }
+}
+
+/**
+ * Subscribes to Battery Status API levelchange and chargingchange events when supported.
+ * Returns an async cleanup function that detaches listeners immediately on stop/withdrawal.
+ */
+export function subscribeBatteryChanges(onChange) {
+  if (typeof navigator === 'undefined' || typeof navigator.getBattery !== 'function') {
+    return () => {};
+  }
+
+  let disposed = false;
+  let batteryRef = null;
+  const handleBatteryUpdate = () => {
+    if (disposed || !batteryRef) return;
+    onChange?.(formatBatteryManagerReading(batteryRef, new Date().toISOString()));
+  };
+
+  Promise.resolve(navigator.getBattery())
+    .then((battery) => {
+      if (disposed || !battery) return;
+      batteryRef = battery;
+      handleBatteryUpdate();
+      if (typeof battery.addEventListener === 'function') {
+        battery.addEventListener('levelchange', handleBatteryUpdate);
+        battery.addEventListener('chargingchange', handleBatteryUpdate);
+      }
+    })
+    .catch(() => {
+      if (!disposed) {
+        onChange?.({
+          status: 'unavailable',
+          supported: false,
+          levelPercent: null,
+          charging: null,
+          updatedAt: new Date().toISOString(),
+          label: 'Unavailable',
+        });
+      }
+    });
+
+  return () => {
+    disposed = true;
+    if (batteryRef && typeof batteryRef.removeEventListener === 'function') {
+      batteryRef.removeEventListener('levelchange', handleBatteryUpdate);
+      batteryRef.removeEventListener('chargingchange', handleBatteryUpdate);
+    }
+  };
 }

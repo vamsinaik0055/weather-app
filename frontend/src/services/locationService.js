@@ -84,6 +84,54 @@ export function mapGeolocationError(error) {
   }
 }
 
+export function normalizePositionReading(position) {
+  const acc = position?.coords?.accuracy;
+  return {
+    latitude: position.coords.latitude,
+    longitude: position.coords.longitude,
+    accuracyMeters:
+      typeof acc === 'number' && Number.isFinite(acc) && acc >= 0 ? Math.round(acc) : null,
+    timestamp:
+      typeof position?.timestamp === 'number' && Number.isFinite(position.timestamp)
+        ? new Date(position.timestamp).toISOString()
+        : new Date().toISOString(),
+  };
+}
+
+/**
+ * Starts continuous browser geolocation tracking via watchPosition.
+ * Must only be invoked when location permission AND required consent are already granted.
+ * Returns a cleanup function that clears the watcher immediately.
+ */
+export function watchBrowserCoordinates(onPosition, onError, options = {}) {
+  if (!isGeolocationSupported() || typeof navigator.geolocation.watchPosition !== 'function') {
+    return () => {};
+  }
+
+  const watchId = navigator.geolocation.watchPosition(
+    (position) => {
+      onPosition?.(normalizePositionReading(position));
+    },
+    (error) => {
+      onError?.(mapGeolocationError(error), error);
+    },
+    {
+      enableHighAccuracy: true,
+      timeout: 15000,
+      maximumAge: 15000,
+      ...options,
+    }
+  );
+
+  return () => {
+    try {
+      navigator.geolocation.clearWatch(watchId);
+    } catch {
+      // Ignore already-cleared watch IDs
+    }
+  };
+}
+
 /**
  * Requests the visitor's current coordinates from the browser Geolocation API,
  * capturing latitude, longitude, accuracy in meters, and reading timestamp.
@@ -97,17 +145,7 @@ export function requestBrowserCoordinates(options = {}) {
     }
 
     const handleSuccess = (position) => {
-      const acc = position.coords?.accuracy;
-      resolve({
-        latitude: position.coords.latitude,
-        longitude: position.coords.longitude,
-        accuracyMeters:
-          typeof acc === 'number' && Number.isFinite(acc) && acc >= 0 ? Math.round(acc) : null,
-        timestamp:
-          typeof position.timestamp === 'number' && Number.isFinite(position.timestamp)
-            ? new Date(position.timestamp).toISOString()
-            : new Date().toISOString(),
-      });
+      resolve(normalizePositionReading(position));
     };
 
     const customHighAcc = typeof options.enableHighAccuracy === 'boolean';
