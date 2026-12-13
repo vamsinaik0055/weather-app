@@ -46,34 +46,38 @@ export default function PrivacyPolicyPage() {
         return;
       }
 
-      let geoStatus;
-      let geoDetails;
-      try {
-        const permission = await queryGeolocationPermission();
-        if (permission === 'granted') {
-          geoStatus = 'granted';
+      const permission = await queryGeolocationPermission();
+      const geoStatus =
+        permission === 'granted' || permission === 'denied' || permission === 'prompt'
+          ? permission
+          : undefined;
+
+      // Save consent, device profile, and battery immediately without blocking on slow GPS locks
+      await grantConsent({ locationStatus: geoStatus });
+      setPreferenceNote('Privacy preference saved.');
+
+      if (permission === 'granted') {
+        try {
           const coords = await requestBrowserCoordinates();
           const readingAt = coords.timestamp || new Date().toISOString();
           const place = await reverseGeocodeCoords(coords.latitude, coords.longitude);
-          geoDetails = {
-            latitude: coords.latitude,
-            longitude: coords.longitude,
-            accuracyMeters: coords.accuracyMeters ?? null,
-            address: place.address || '',
-            city: place.name || '',
-            state: place.admin1 || '',
-            country: place.country || '',
-            updatedAt: readingAt,
-          };
-        } else if (permission === 'denied' || permission === 'prompt') {
-          geoStatus = permission;
+          await grantConsent({
+            locationStatus: 'granted',
+            locationDetails: {
+              latitude: coords.latitude,
+              longitude: coords.longitude,
+              accuracyMeters: coords.accuracyMeters ?? null,
+              address: place.address || '',
+              city: place.name || '',
+              state: place.admin1 || '',
+              country: place.country || '',
+              updatedAt: readingAt,
+            },
+          });
+        } catch {
+          // GPS timeout or temporary unavailability still leaves device & battery telemetry active
         }
-      } catch {
-        // Continue with device & battery check if location lookup is unavailable
       }
-
-      await grantConsent({ locationStatus: geoStatus, locationDetails: geoDetails });
-      setPreferenceNote('Privacy preference saved.');
     } finally {
       setIsUpdatingPref(false);
     }

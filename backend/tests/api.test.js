@@ -1339,7 +1339,10 @@ describe('Admin Auth, Consent Gate, Dashboard Stats & Visitor Management', () =>
 
   it('resolves coarse IP geolocation safely, handles fallback and private IPs, and rejects telemetry for opted-out visitors', async () => {
     clearIpGeoCache();
-    assert.equal(extractClientIp({ headers: { 'x-forwarded-for': '::ffff:203.0.113.10, 10.0.0.1' } }), '203.0.113.10');
+    assert.equal(
+      extractClientIp({ headers: { 'x-forwarded-for': '127.0.0.1, ::ffff:203.0.113.10, 10.0.0.1' } }),
+      '203.0.113.10'
+    );
     assert.equal(isPrivateOrLocalIp('127.0.0.1'), true);
     assert.equal(isPrivateOrLocalIp('192.168.1.5'), true);
     assert.equal(isPrivateOrLocalIp('8.8.8.8'), false);
@@ -1352,19 +1355,19 @@ describe('Admin Auth, Consent Gate, Dashboard Stats & Visitor Management', () =>
       {
         useCache: false,
         fetchImpl: async (url) => {
-          if (url.includes('ipwho.is')) {
+          if (url.includes('ipwho.is') || url.includes('ipapi.co')) {
             return { ok: false, json: async () => ({}) };
           }
           return {
             ok: true,
-            json: async () => ({ city: 'Mountain View', region: 'California', country_name: 'United States' }),
+            json: async () => ({ city: 'Mountain View', region: 'California', country: 'United States' }),
           };
         },
       }
     );
     assert.equal(fallbackRes.status, 'resolved');
     assert.equal(fallbackRes.city, 'Mountain View');
-    assert.equal(fallbackRes.source, 'ipapi.co');
+    assert.equal(fallbackRes.source, 'get.geojs.io');
 
     const origFindOneC = ConsentRecord.findOne;
     const origFindOneV = Visitor.findOne;

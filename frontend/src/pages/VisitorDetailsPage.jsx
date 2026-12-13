@@ -294,6 +294,12 @@ export default function VisitorDetailsPage({ admin }) {
 
                 <div className="detail-grid">
                   <div className="detail-item">
+                    <span className="detail-item__label">Collection Status</span>
+                    <span className="detail-item__value">
+                      <span className="status-pill">{batteryDisplay.collectionStatus}</span>
+                    </span>
+                  </div>
+                  <div className="detail-item">
                     <span className="detail-item__label">Battery Percentage</span>
                     <span className="detail-item__value">{batteryDisplay.percentLabel}</span>
                   </div>
@@ -319,6 +325,12 @@ export default function VisitorDetailsPage({ admin }) {
                 </h2>
 
                 <div className="detail-grid">
+                  <div className="detail-item">
+                    <span className="detail-item__label">Collection Status</span>
+                    <span className="detail-item__value">
+                      <span className="status-pill">{gpsDisplay.collectionStatus}</span>
+                    </span>
+                  </div>
                   <div className="detail-item">
                     <span className="detail-item__label">Permission Status</span>
                     <span className="detail-item__value">{gpsDisplay.permissionLabel}</span>
@@ -355,12 +367,21 @@ export default function VisitorDetailsPage({ admin }) {
               </section>
 
               <section className="glass-card section-card" aria-label="IP-based estimated location">
-                <h2 className="section-card__title" style={{ marginBottom: '16px' }}>
+                <h2 className="section-card__title" style={{ marginBottom: '6px' }}>
                   <Globe size={20} aria-hidden="true" />
-                  <span>IP Location</span>
+                  <span>IP Location (Estimated)</span>
                 </h2>
+                <p className="hero-card__summary" style={{ marginBottom: '14px' }}>
+                  Approximate location derived from network IP — independent from browser GPS coordinates.
+                </p>
 
                 <div className="detail-grid">
+                  <div className="detail-item">
+                    <span className="detail-item__label">Collection Status</span>
+                    <span className="detail-item__value">
+                      <span className="status-pill">{ipLocationDisplay.collectionStatus}</span>
+                    </span>
+                  </div>
                   <div className="detail-item">
                     <span className="detail-item__label">Estimated City</span>
                     <span className="detail-item__value">{ipLocationDisplay.cityLabel}</span>

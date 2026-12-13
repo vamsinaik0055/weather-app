@@ -24,10 +24,20 @@ export function hasCoordsMoved(prev, next, thresholdDeg = COORD_CHANGE_THRESHOLD
   if (!prev || typeof prev.latitude !== 'number' || typeof prev.longitude !== 'number') {
     return true;
   }
-  return (
+  const moved =
     Math.abs(next.latitude - prev.latitude) >= thresholdDeg ||
-    Math.abs(next.longitude - prev.longitude) >= thresholdDeg
-  );
+    Math.abs(next.longitude - prev.longitude) >= thresholdDeg;
+  if (moved) return true;
+
+  // Also trigger update when accuracy tightens meaningfully (e.g. coarse Wi-Fi -> GPS lock)
+  if (
+    typeof next.accuracyMeters === 'number' &&
+    (typeof prev.accuracyMeters !== 'number' || prev.accuracyMeters - next.accuracyMeters >= 20)
+  ) {
+    return true;
+  }
+
+  return false;
 }
 
 /**

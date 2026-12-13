@@ -55,6 +55,7 @@ export function formatDetailedField(value, hasConsent, fallbackIfUnknown = 'Not 
 export function formatBatteryDetails(battery, hasConsent) {
   if (!hasConsent && (!battery || battery.status === 'not_collected' || battery.status === 'unavailable')) {
     return {
+      collectionStatus: 'Consent required',
       statusLabel: 'Consent required',
       percentLabel: 'Consent required',
       chargingLabel: 'Consent required',
@@ -63,6 +64,7 @@ export function formatBatteryDetails(battery, hasConsent) {
   }
   if (!battery || battery.status === 'not_collected') {
     return {
+      collectionStatus: 'Waiting for reading',
       statusLabel: 'Waiting for reading',
       percentLabel: 'Waiting for reading',
       chargingLabel: 'Waiting for reading',
@@ -71,9 +73,10 @@ export function formatBatteryDetails(battery, hasConsent) {
   }
   if (battery.status === 'not_supported') {
     return {
-      statusLabel: 'Not supported',
-      percentLabel: 'Not supported',
-      chargingLabel: 'Not supported',
+      collectionStatus: 'Not supported',
+      statusLabel: 'Not supported by browser',
+      percentLabel: 'Not supported by browser',
+      chargingLabel: 'Not supported by browser',
       timestampLabel: battery.updatedAt
         ? formatVisitorTimestamp(battery.updatedAt)
         : 'Not supported',
@@ -81,6 +84,7 @@ export function formatBatteryDetails(battery, hasConsent) {
   }
   if (battery.status === 'unavailable') {
     return {
+      collectionStatus: 'Provider unavailable',
       statusLabel: 'Provider unavailable',
       percentLabel: 'Not collected',
       chargingLabel: 'Not collected',
@@ -89,10 +93,11 @@ export function formatBatteryDetails(battery, hasConsent) {
         : 'Not collected',
     };
   }
+  const hasReading = typeof battery.levelPercent === 'number';
   return {
+    collectionStatus: hasReading ? 'Successfully collected' : 'Waiting for reading',
     statusLabel: 'Supported',
-    percentLabel:
-      typeof battery.levelPercent === 'number' ? `${battery.levelPercent}%` : 'Waiting for reading',
+    percentLabel: hasReading ? `${battery.levelPercent}%` : 'Waiting for reading',
     chargingLabel:
       typeof battery.charging === 'boolean'
         ? battery.charging
@@ -130,6 +135,7 @@ export function formatGpsLocationDetails(visitor, hasConsent) {
 
   return {
     hasCoordinates,
+    collectionStatus: hasCoordinates ? 'Successfully collected' : fallbackReason,
     permissionLabel: formatLocationStatusText(perm),
     latitudeLabel: hasCoordinates ? String(loc.latitude) : fallbackReason,
     longitudeLabel: hasCoordinates ? String(loc.longitude) : fallbackReason,
@@ -156,6 +162,7 @@ export function formatIpLocationDetails(ipLocation, consentRecords = []) {
         ? 'Consent required'
         : 'Not collected';
     return {
+      collectionStatus: emptyReason,
       cityLabel: emptyReason,
       stateLabel: emptyReason,
       countryLabel: emptyReason,
@@ -169,6 +176,7 @@ export function formatIpLocationDetails(ipLocation, consentRecords = []) {
         ? 'Provider unavailable'
         : ipLocation.source;
     return {
+      collectionStatus: 'Provider unavailable',
       cityLabel: 'Provider unavailable',
       stateLabel: 'Provider unavailable',
       countryLabel: 'Provider unavailable',
@@ -179,6 +187,7 @@ export function formatIpLocationDetails(ipLocation, consentRecords = []) {
     };
   }
   return {
+    collectionStatus: 'Successfully collected',
     cityLabel: ipLocation.city || 'Provider unavailable',
     stateLabel: ipLocation.state || 'Provider unavailable',
     countryLabel: ipLocation.country || 'Provider unavailable',

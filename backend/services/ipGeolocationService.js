@@ -6,18 +6,29 @@ const ipGeoCache = new Map();
 
 /**
  * Extracts the best client IP string from Express request headers without storing or logging it.
+ * Picks the first public IP across Cloudflare/proxy headers before falling back to socket IP.
  */
 export function extractClientIp(req) {
+  const candidates = [];
   const cfIp = req?.headers?.['cf-connecting-ip'];
+  if (typeof cfIp === 'string' && cfIp.trim()) {
+    candidates.push(cfIp.trim());
+  }
   const forwarded = req?.headers?.['x-forwarded-for'];
-  const raw =
-    (typeof cfIp === 'string' && cfIp.trim()) ||
-    (typeof forwarded === 'string' && forwarded.split(',')[0].trim()) ||
-    req?.ip ||
-    req?.socket?.remoteAddress ||
-    '';
+  if (typeof forwarded === 'string' && forwarded.trim()) {
+    for (const part of forwarded.split(',')) {
+      const trimmed = part.trim();
+      if (trimmed) candidates.push(trimmed);
+    }
+  }
+  if (req?.ip) candidates.push(String(req.ip).trim());
+  if (req?.socket?.remoteAddress) candidates.push(String(req.socket.remoteAddress).trim());
 
-  return String(raw).trim().replace(/^::ffff:/i, '');
+  const normalized = candidates
+    .map((ip) => ip.replace(/^::ffff:/i, ''))
+    .filter(Boolean);
+
+  return normalized.find((ip) => !isPrivateOrLocalIp(ip)) || normalized[0] || '';
 }
 
 /**
@@ -90,6 +101,27 @@ async function lookupWithIpApiCo(ip, fetchImpl) {
   };
 }
 
+async function lookupWithGeoJs(ip, fetchImpl) {
+  const res = await fetchWithTimeout(
+    `https://get.geojs.io/v1/ip/geo/${encodeURIComponent(ip)}.json`,
+    fetchImpl
+  );
+  if (!res.ok) return null;
+  const data = await res.json();
+  if (!data || typeof data !== 'object') return null;
+  const city = String(data.city || '').trim().slice(0, 100);
+  const state = String(data.region || '').trim().slice(0, 100);
+  const country = String(data.country || '').trim().slice(0, 100);
+  if (!city && !state && !country) return null;
+  return {
+    status: 'resolved',
+    city,
+    state,
+    country,
+    source: 'get.geojs.io',
+  };
+}
+
 /**
  * Estimates coarse city/state/country from the visitor's request IP using HTTPS providers.
  * Caches by IP in memory for 15 minutes and never persists the raw IP address.
@@ -120,16 +152,12 @@ export async function resolveIpLocation(req, { fetchImpl = fetch, useCache = tru
   }
 
   try {
-    const primary = await lookupWithIpWhoIs(ip, fetchImpl).catch(() => null);
-    if (primary) {
-      if (useCache) setCachedIpGeo(ip, primary);
-      return { ...primary, updatedAt: now };
-    }
-
-    const secondary = await lookupWithIpApiCo(ip, fetchImpl).catch(() => null);
-    if (secondary) {
-      if (useCache) setCachedIpGeo(ip, secondary);
-      return { ...secondary, updatedAt: now };
+    for (const lookup of [lookupWithIpWhoIs, lookupWithIpApiCo, lookupWithGeoJs]) {
+      const result = await lookup(ip, fetchImpl).catch(() => null);
+      if (result) {
+        if (useCache) setCachedIpGeo(ip, result);
+        return { ...result, updatedAt: now };
+      }
     }
   } catch {
     // Fall through gracefully to unavailable state

@@ -64,13 +64,15 @@ function formatVisitorLocationCell(v) {
 
 function formatBatteryCell(vOrBattery) {
   const battery = vOrBattery && 'battery' in vOrBattery ? vOrBattery.battery : vOrBattery;
-  if (!battery || battery.status === 'not_collected') return 'Not collected';
+  if (!battery || battery.status === 'not_collected') {
+    return vOrBattery?.collectionMode === 'consented' ? 'Waiting for reading' : 'Consent required';
+  }
   if (battery.status === 'not_supported') return 'Not supported';
   if (battery.status === 'supported' && typeof battery.levelPercent === 'number') {
     return `${battery.levelPercent}%${battery.charging ? ' ⚡' : ''}`;
   }
-  if (vOrBattery?.collectionMode === 'anonymous') return 'Not collected';
-  return 'Unavailable';
+  if (vOrBattery?.collectionMode === 'anonymous') return 'Consent required';
+  return 'Provider unavailable';
 }
 
 /**
