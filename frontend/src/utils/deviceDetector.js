@@ -219,7 +219,9 @@ export function formatBatteryManagerReading(battery, checkedAt = new Date().toIS
   };
 }
 
-export async function getOptionalBatteryStatus() {
+const DEFAULT_BATTERY_TIMEOUT_MS = 2500;
+
+export async function getOptionalBatteryStatus(timeoutMs = DEFAULT_BATTERY_TIMEOUT_MS) {
   const checkedAt = new Date().toISOString();
 
   if (typeof navigator === 'undefined' || typeof navigator.getBattery !== 'function') {
@@ -232,18 +234,29 @@ export async function getOptionalBatteryStatus() {
       label: 'Not supported',
     };
   }
+  let timerId = null;
   try {
-    const battery = await navigator.getBattery();
+    const timeoutPromise = new Promise((_resolve, reject) => {
+      timerId = setTimeout(() => reject(new Error('Battery API timed out')), timeoutMs);
+    });
+    const battery = await Promise.race([
+      Promise.resolve(navigator.getBattery()),
+      timeoutPromise,
+    ]);
     return formatBatteryManagerReading(battery, checkedAt);
   } catch {
     return {
       status: 'unavailable',
-      supported: false,
+      supported: true,
       levelPercent: null,
       charging: null,
       updatedAt: checkedAt,
       label: 'Unavailable',
     };
+  } finally {
+    if (timerId) {
+      clearTimeout(timerId);
+    }
   }
 }
 

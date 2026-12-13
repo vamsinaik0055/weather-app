@@ -157,13 +157,43 @@ export const getVisitorDetails = asyncHandler(async (req, res) => {
     });
   }
 
+  const isConsented =
+    visitor.collectionMode === 'consented' ||
+    consentRecords.some((rec) => rec.consentStatus === 'granted');
+
   return res.status(200).json({
     success: true,
     visitor: {
       ...visitor,
-      collectionMode:
-        visitor.collectionMode ||
-        (consentRecords.some((rec) => rec.consentStatus === 'granted') ? 'consented' : 'anonymous'),
+      collectionMode: visitor.collectionMode || (isConsented ? 'consented' : 'anonymous'),
+      locationPermissionStatus: visitor.locationPermissionStatus || 'unknown',
+      location: {
+        latitude: null,
+        longitude: null,
+        accuracyMeters: null,
+        address: '',
+        city: '',
+        state: '',
+        country: '',
+        updatedAt: null,
+        ...(visitor.location || {}),
+      },
+      ipLocation: {
+        city: '',
+        state: '',
+        country: '',
+        source: 'Unavailable',
+        status: 'not_collected',
+        updatedAt: null,
+        ...(visitor.ipLocation || {}),
+      },
+      battery: {
+        status: 'not_collected',
+        levelPercent: null,
+        charging: null,
+        updatedAt: null,
+        ...(visitor.battery || {}),
+      },
     },
     events,
     consentRecords,

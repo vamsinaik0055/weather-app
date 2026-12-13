@@ -948,6 +948,8 @@ describe('Admin Auth, Consent Gate, Dashboard Stats & Visitor Management', () =>
       assert.equal(rDetails.body.visitor.browserVersion, '131.0.0.0');
       assert.equal(rDetails.body.visitor.location.latitude, 17.385);
       assert.equal(rDetails.body.visitor.battery.levelPercent, 88);
+      assert.equal(rDetails.body.visitor.ipLocation.status, 'not_collected');
+      assert.equal(rDetails.body.visitor.ipLocation.source, 'Unavailable');
       assert.equal(rDetails.body.consentRecords.length, 1);
       assert.equal(rDetails.body.events.length, 1);
     } finally {

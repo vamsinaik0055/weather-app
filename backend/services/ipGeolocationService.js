@@ -140,7 +140,7 @@ export async function resolveIpLocation(req, { fetchImpl = fetch, useCache = tru
     city: '',
     state: '',
     country: '',
-    source: 'Unavailable',
+    source: 'Provider unavailable',
     updatedAt: now,
   };
 }

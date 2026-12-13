@@ -1,8 +1,13 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { watchBrowserCoordinates } from '../src/services/locationService.js';
-import { subscribeBatteryChanges } from '../src/utils/deviceDetector.js';
+import { getOptionalBatteryStatus, subscribeBatteryChanges } from '../src/utils/deviceDetector.js';
 import { hasCoordsMoved } from '../src/hooks/useContinuousTelemetry.js';
+import {
+  formatBatteryDetails,
+  formatGpsLocationDetails,
+  formatIpLocationDetails,
+} from '../src/utils/visitorFormatters.js';
 
 describe('continuous GPS and battery telemetry helpers', () => {
   it('watches browser coordinates and clears watch immediately on stop', () => {
@@ -97,5 +102,76 @@ describe('continuous GPS and battery telemetry helpers', () => {
     assert.equal(hasCoordsMoved(origin, { latitude: 17.38501, longitude: 78.48671 }), false);
     assert.equal(hasCoordsMoved(origin, { latitude: 17.386, longitude: 78.4867 }), true);
     assert.equal(hasCoordsMoved(origin, null), false);
+  });
+
+  it('guards getOptionalBatteryStatus with a timeout so hanging browsers fall back to unavailable', async () => {
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: {
+        getBattery: () => new Promise(() => {}),
+      },
+    });
+
+    const result = await getOptionalBatteryStatus(20);
+    assert.equal(result.status, 'unavailable');
+    assert.equal(result.levelPercent, null);
+    assert.equal(result.charging, null);
+  });
+
+  it('formats Battery, GPS Location, and IP Location sections cleanly for all availability states', () => {
+    // 1. Anonymous visitor with GPS granted in browser but without detailed consent
+    const anonGps = formatGpsLocationDetails({ locationPermissionStatus: 'granted', location: {} }, false);
+    assert.equal(anonGps.permissionLabel, 'Granted');
+    assert.equal(anonGps.latitudeLabel, 'Consent required');
+    assert.equal(anonGps.cityLabel, 'Consent required');
+
+    const anonBat = formatBatteryDetails({ status: 'not_collected' }, false);
+    assert.equal(anonBat.statusLabel, 'Consent required');
+    assert.equal(anonBat.percentLabel, 'Consent required');
+    assert.equal(anonBat.timestampLabel, 'Not collected');
+
+    // 2. Consented visitor waiting for readings, prompt, denied, unsupported, and provider unavailable
+    const waitingBat = formatBatteryDetails({ status: 'not_collected' }, true);
+    assert.equal(waitingBat.statusLabel, 'Waiting for reading');
+
+    const unsupportedBat = formatBatteryDetails({ status: 'not_supported', updatedAt: '2026-12-13T10:00:00Z' }, true);
+    assert.equal(unsupportedBat.statusLabel, 'Not supported');
+    assert.equal(unsupportedBat.percentLabel, 'Not supported');
+
+    assert.equal(
+      formatGpsLocationDetails({ locationPermissionStatus: 'prompt' }, true).permissionLabel,
+      'Permission required'
+    );
+    assert.equal(
+      formatGpsLocationDetails({ locationPermissionStatus: 'denied' }, true).latitudeLabel,
+      'Permission denied'
+    );
+    assert.equal(
+      formatGpsLocationDetails({ locationPermissionStatus: 'unsupported' }, true).latitudeLabel,
+      'Not supported'
+    );
+    assert.equal(
+      formatGpsLocationDetails({ locationPermissionStatus: 'granted', location: {} }, true).latitudeLabel,
+      'Waiting for reading'
+    );
+
+    const ipUnavail = formatIpLocationDetails({
+      status: 'unavailable',
+      source: 'Provider unavailable',
+      updatedAt: '2026-12-13T10:00:00Z',
+    });
+    assert.equal(ipUnavail.cityLabel, 'Provider unavailable');
+    assert.equal(ipUnavail.providerLabel, 'Provider unavailable');
+
+    const ipOk = formatIpLocationDetails({
+      status: 'resolved',
+      city: 'Bengaluru',
+      state: 'Karnataka',
+      country: 'India',
+      source: 'ipwho.is',
+      updatedAt: '2026-12-13T10:00:00Z',
+    });
+    assert.equal(ipOk.cityLabel, 'Bengaluru');
+    assert.equal(ipOk.providerLabel, 'ipwho.is');
   });
 });

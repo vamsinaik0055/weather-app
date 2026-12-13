@@ -14,7 +14,7 @@ export default function Footer() {
         </p>
         <div className="footer__links">
           <Link to="/privacy" className="footer__link">
-            Privacy Policy
+            Privacy Policy &amp; Analytics Settings
           </Link>
         </div>
       </div>

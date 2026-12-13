@@ -159,16 +159,19 @@ export function useAnalyticsConsent(locationStatus = 'unknown', resolvedLocation
   const sendWithConsentRetry = useCallback(
     async (id, senderFn) => {
       const ready = await ensureServerConsent(id);
-      if (!ready || activeStatusRef.current !== 'granted') return;
+      if (!ready || activeStatusRef.current !== 'granted') return false;
 
       const result = await senderFn();
       if (result.status === 403 && activeStatusRef.current === 'granted') {
         consentSyncedRef.current = false;
         const resynced = await ensureServerConsent(id, { force: true });
         if (resynced) {
-          await senderFn();
+          const retryResult = await senderFn();
+          return Boolean(retryResult?.ok);
         }
+        return false;
       }
+      return Boolean(result?.ok);
     },
     [ensureServerConsent]
   );
@@ -290,10 +293,10 @@ export function useAnalyticsConsent(locationStatus = 'unknown', resolvedLocation
 
   const trackEvent = useCallback(
     async (eventType, metadata = {}, overrideLocationStatus, overrideLocationDetails) => {
-      if (analyticsPolicy === 'disabled') return;
+      if (analyticsPolicy === 'disabled') return false;
 
       const id = activeVisitorIdRef.current || visitorId || getOrCreateVisitorId();
-      if (!id) return;
+      if (!id) return false;
 
       if (analyticsPolicy === 'consented' && activeStatusRef.current === 'granted') {
         const batteryInfo = await getOptionalBatteryStatus();
@@ -305,7 +308,7 @@ export function useAnalyticsConsent(locationStatus = 'unknown', resolvedLocation
           batteryInfo,
         });
 
-        await sendWithConsentRetry(id, () =>
+        return sendWithConsentRetry(id, () =>
           sendAnalyticsEvent({
             visitorId: id,
             eventType,
@@ -314,7 +317,6 @@ export function useAnalyticsConsent(locationStatus = 'unknown', resolvedLocation
             metadata,
           })
         );
-        return;
       }
 
       // Anonymous mode: strip location city/country/coordinates and sensitive device details
@@ -325,13 +327,14 @@ export function useAnalyticsConsent(locationStatus = 'unknown', resolvedLocation
             ? { city: metadata.city, country: metadata.country || '' }
             : {};
 
-      await sendAnalyticsEvent({
+      const res = await sendAnalyticsEvent({
         visitorId: id,
         eventType,
         analyticsScope: 'anonymous',
         deviceInfo: collectAnonymousDeviceInfo(overrideLocationStatus || locationStatus),
         metadata: safeAnonymousMeta,
       });
+      return Boolean(res?.ok);
     },
     [analyticsPolicy, visitorId, locationStatus, resolvedLocationDetails, sendWithConsentRetry]
   );

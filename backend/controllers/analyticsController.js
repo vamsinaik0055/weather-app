@@ -315,7 +315,7 @@ async function upsertVisitorTelemetry({
       $set: safeDeviceUpdate,
       $setOnInsert: { visitorId, firstVisit: now },
     },
-    { upsert: true, new: true, runValidators: true }
+    { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true }
   );
 }
 

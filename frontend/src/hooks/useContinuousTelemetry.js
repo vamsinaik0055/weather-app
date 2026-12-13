@@ -242,6 +242,10 @@ export function useContinuousTelemetry({
 
         await sendSnapshot();
       }, TELEMETRY_REFRESH_INTERVAL_MS);
+
+      // Push an initial active snapshot shortly after telemetry starts so returning visitors
+      // or freshly consented sessions capture battery & latest GPS without waiting 30 seconds.
+      scheduleDebouncedPush();
     };
 
     const handleVisibilityChange = () => {

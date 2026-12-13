@@ -142,15 +142,15 @@ export default function HomePage() {
     prevLocationSignature.current = signature;
 
     // Avoid firing duplicate identical permission events across remounts/StrictMode in the same session,
-    // while still recording any consent transition (anonymous -> consented), permission change, or moved coordinates.
+    // while still retrying if the backend write failed and re-sending on consent/location changes.
+    let cachedSig = '';
     try {
-      const storageKey = 'weather_last_loc_perm_sig';
-      if (window.sessionStorage.getItem(storageKey) === signature) {
-        return;
-      }
-      window.sessionStorage.setItem(storageKey, signature);
+      cachedSig = window.sessionStorage.getItem('weather_last_loc_perm_sig') || '';
     } catch {
-      // Ignore storage errors
+      cachedSig = '';
+    }
+    if (cachedSig === signature) {
+      return;
     }
 
     const meta =
@@ -161,7 +161,21 @@ export default function HomePage() {
             country: resolvedLocationDetails.country,
           }
         : { permissionStatus: locationStatus };
-    trackEvent('location_permission', meta, locationStatus, resolvedLocationDetails);
+
+    let cancelled = false;
+    trackEvent('location_permission', meta, locationStatus, resolvedLocationDetails).then((ok) => {
+      if (!cancelled && ok) {
+        try {
+          window.sessionStorage.setItem('weather_last_loc_perm_sig', signature);
+        } catch {
+          // Ignore storage errors
+        }
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
   }, [analyticsPolicy, visitorId, locationStatus, resolvedLocationDetails, trackEvent]);
 
   const handleEnableLocationClick = () => {

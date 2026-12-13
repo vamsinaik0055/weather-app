@@ -16,95 +16,16 @@ import { useTheme } from '../hooks/useTheme';
 import { useDocumentMeta } from '../hooks/useDocumentMeta';
 import { logoutAdmin } from '../services/authApi';
 import { deleteVisitorRecord, fetchVisitorDetails } from '../services/adminApi';
+import {
+  formatBatteryDetails,
+  formatDetailedField,
+  formatGpsLocationDetails,
+  formatIpLocationDetails,
+  formatVisitorTimestamp as formatTimestamp,
+  isConsentedVisitor,
+} from '../utils/visitorFormatters';
 
 const VISITOR_DETAILS_REFRESH_MS = 15_000;
-
-function formatTimestamp(isoString) {
-  if (!isoString) return '--';
-  const d = new Date(isoString);
-  if (Number.isNaN(d.getTime())) return '--';
-  return d.toLocaleString('en-US', {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-    second: '2-digit',
-  });
-}
-
-function formatLocationStatusText(status) {
-  const map = {
-    granted: 'Granted',
-    denied: 'Permission denied',
-    unavailable: 'Location unavailable',
-    timeout: 'Location unavailable',
-    unsupported: 'Not supported by browser',
-    prompt: 'Not yet granted (Prompt)',
-    unknown: 'Not collected',
-  };
-  return map[status] || 'Not collected';
-}
-
-function isConsentedVisitor(visitor, consentRecords = []) {
-  return (
-    visitor?.collectionMode === 'consented' ||
-    consentRecords.some((rec) => rec.consentStatus === 'granted')
-  );
-}
-
-function formatDetailedField(value, hasConsent, fallbackIfUnknown = 'Not exposed by browser') {
-  if (!hasConsent) {
-    if (!value || value === 'Not collected' || value === 'Unknown' || value === 'Not supported') {
-      return 'Not collected (Consent required)';
-    }
-  }
-  if (!value || value === 'Not collected') {
-    return 'Not collected (Consent required)';
-  }
-  if (value === 'Unknown') return fallbackIfUnknown;
-  if (value === 'Not supported') return 'Not supported by browser';
-  if (value === 'Unavailable') return 'Unavailable';
-  return value;
-}
-
-function formatBatteryDetails(battery, hasConsent) {
-  if (!battery || battery.status === 'not_collected' || (!hasConsent && battery.status === 'unavailable')) {
-    return {
-      statusLabel: 'Not collected (Consent required)',
-      percentLabel: 'Not collected (Consent required)',
-      chargingLabel: 'Not collected (Consent required)',
-      timestampLabel: 'Not collected (Consent required)',
-    };
-  }
-  if (battery.status === 'not_supported') {
-    return {
-      statusLabel: 'Not supported by browser',
-      percentLabel: 'Not supported by browser',
-      chargingLabel: 'Not supported by browser',
-      timestampLabel: battery.updatedAt ? formatTimestamp(battery.updatedAt) : '--',
-    };
-  }
-  if (battery.status === 'unavailable') {
-    return {
-      statusLabel: 'Unavailable',
-      percentLabel: 'Unavailable',
-      chargingLabel: 'Unavailable',
-      timestampLabel: battery.updatedAt ? formatTimestamp(battery.updatedAt) : '--',
-    };
-  }
-  return {
-    statusLabel: 'Supported',
-    percentLabel: typeof battery.levelPercent === 'number' ? `${battery.levelPercent}%` : 'Unavailable',
-    chargingLabel:
-      typeof battery.charging === 'boolean'
-        ? battery.charging
-          ? 'Charging'
-          : 'Not charging'
-        : 'Unavailable',
-    timestampLabel: battery.updatedAt ? formatTimestamp(battery.updatedAt) : '--',
-  };
-}
 
 function summarizeConsent(consentRecords = [], hasConsent) {
   const latest = consentRecords[0] || null;
@@ -128,34 +49,6 @@ function summarizeConsent(consentRecords = [], hasConsent) {
     withdrawalLabel: latest.withdrawalDate
       ? `Withdrawn (${formatTimestamp(latest.withdrawalDate)})`
       : 'Active (Not withdrawn)',
-  };
-}
-
-function formatIpLocationDetails(ipLocation) {
-  if (!ipLocation || ipLocation.status === 'not_collected') {
-    return {
-      cityLabel: 'Not collected',
-      stateLabel: 'Not collected',
-      countryLabel: 'Not collected',
-      sourceLabel: 'Not collected',
-      timestampLabel: 'Not collected',
-    };
-  }
-  if (ipLocation.status === 'unavailable') {
-    return {
-      cityLabel: 'Unavailable',
-      stateLabel: 'Unavailable',
-      countryLabel: 'Unavailable',
-      sourceLabel: ipLocation.source || 'Unavailable',
-      timestampLabel: ipLocation.updatedAt ? formatTimestamp(ipLocation.updatedAt) : '--',
-    };
-  }
-  return {
-    cityLabel: ipLocation.city || 'Unavailable',
-    stateLabel: ipLocation.state || 'Unavailable',
-    countryLabel: ipLocation.country || 'Unavailable',
-    sourceLabel: ipLocation.source || 'Unavailable',
-    timestampLabel: ipLocation.updatedAt ? formatTimestamp(ipLocation.updatedAt) : '--',
   };
 }
 
@@ -242,27 +135,13 @@ export default function VisitorDetailsPage({ admin }) {
   const consentRecords = details?.consentRecords || [];
   const hasConsent = isConsentedVisitor(visitor, consentRecords);
   const batteryDisplay = formatBatteryDetails(visitor?.battery, hasConsent);
-  const ipLocationDisplay = formatIpLocationDetails(visitor?.ipLocation);
+  const gpsDisplay = formatGpsLocationDetails(visitor, hasConsent);
+  const ipLocationDisplay = formatIpLocationDetails(visitor?.ipLocation, consentRecords);
   const consentSummary = summarizeConsent(consentRecords, hasConsent);
   const browserDisplay =
     visitor?.browserVersion && visitor.browserVersion !== 'Not collected'
       ? `${visitor.browser} ${visitor.browserVersion}`
       : visitor?.browser || 'Unknown';
-  const hasCoordinates =
-    visitor?.locationPermissionStatus === 'granted' &&
-    typeof visitor?.location?.latitude === 'number' &&
-    typeof visitor?.location?.longitude === 'number';
-  const locFallback =
-    visitor?.locationPermissionStatus === 'denied'
-      ? 'Permission denied'
-      : visitor?.locationPermissionStatus === 'unsupported'
-        ? 'Not supported by browser'
-        : visitor?.locationPermissionStatus === 'unavailable' ||
-            visitor?.locationPermissionStatus === 'timeout'
-          ? 'Location unavailable'
-          : !hasConsent
-            ? 'Not collected (Consent required)'
-            : 'Location unavailable';
 
   return (
     <div className="app-shell">
@@ -407,6 +286,32 @@ export default function VisitorDetailsPage({ admin }) {
                 </div>
               </section>
 
+              <section className="glass-card section-card" aria-label="Battery information">
+                <h2 className="section-card__title" style={{ marginBottom: '16px' }}>
+                  <BatteryCharging size={20} aria-hidden="true" />
+                  <span>Battery Information</span>
+                </h2>
+
+                <div className="detail-grid">
+                  <div className="detail-item">
+                    <span className="detail-item__label">Battery Percentage</span>
+                    <span className="detail-item__value">{batteryDisplay.percentLabel}</span>
+                  </div>
+                  <div className="detail-item">
+                    <span className="detail-item__label">Charging Status</span>
+                    <span className="detail-item__value">{batteryDisplay.chargingLabel}</span>
+                  </div>
+                  <div className="detail-item">
+                    <span className="detail-item__label">API Support Status</span>
+                    <span className="detail-item__value">{batteryDisplay.statusLabel}</span>
+                  </div>
+                  <div className="detail-item">
+                    <span className="detail-item__label">Reading Timestamp</span>
+                    <span className="detail-item__value">{batteryDisplay.timestampLabel}</span>
+                  </div>
+                </div>
+              </section>
+
               <section className="glass-card section-card" aria-label="GPS location details">
                 <h2 className="section-card__title" style={{ marginBottom: '16px' }}>
                   <MapPin size={20} aria-hidden="true" />
@@ -415,64 +320,36 @@ export default function VisitorDetailsPage({ admin }) {
 
                 <div className="detail-grid">
                   <div className="detail-item">
-                    <span className="detail-item__label">Browser Permission Status</span>
-                    <span className="detail-item__value">
-                      {formatLocationStatusText(visitor.locationPermissionStatus)}
-                    </span>
+                    <span className="detail-item__label">Permission Status</span>
+                    <span className="detail-item__value">{gpsDisplay.permissionLabel}</span>
                   </div>
                   <div className="detail-item">
                     <span className="detail-item__label">Latitude</span>
-                    <span className="detail-item__value mono-cell">
-                      {hasCoordinates ? visitor.location.latitude : locFallback}
-                    </span>
+                    <span className="detail-item__value mono-cell">{gpsDisplay.latitudeLabel}</span>
                   </div>
                   <div className="detail-item">
                     <span className="detail-item__label">Longitude</span>
-                    <span className="detail-item__value mono-cell">
-                      {hasCoordinates ? visitor.location.longitude : locFallback}
-                    </span>
+                    <span className="detail-item__value mono-cell">{gpsDisplay.longitudeLabel}</span>
                   </div>
                   <div className="detail-item">
-                    <span className="detail-item__label">Accuracy (Meters)</span>
-                    <span className="detail-item__value">
-                      {hasCoordinates
-                        ? typeof visitor.location.accuracyMeters === 'number'
-                          ? `${visitor.location.accuracyMeters} m`
-                          : 'Unavailable'
-                        : locFallback}
-                    </span>
+                    <span className="detail-item__label">Accuracy</span>
+                    <span className="detail-item__value">{gpsDisplay.accuracyLabel}</span>
                   </div>
                   <div className="detail-item">
                     <span className="detail-item__label">City</span>
-                    <span className="detail-item__value">
-                      {hasCoordinates ? visitor.location.city || 'Unavailable' : locFallback}
-                    </span>
+                    <span className="detail-item__value">{gpsDisplay.cityLabel}</span>
                   </div>
                   <div className="detail-item">
                     <span className="detail-item__label">State</span>
-                    <span className="detail-item__value">
-                      {hasCoordinates ? visitor.location.state || 'Unavailable' : locFallback}
-                    </span>
+                    <span className="detail-item__value">{gpsDisplay.stateLabel}</span>
                   </div>
                   <div className="detail-item">
                     <span className="detail-item__label">Country</span>
-                    <span className="detail-item__value">
-                      {hasCoordinates ? visitor.location.country || 'Unavailable' : locFallback}
-                    </span>
+                    <span className="detail-item__value">{gpsDisplay.countryLabel}</span>
                   </div>
                   <div className="detail-item">
-                    <span className="detail-item__label">Address / Area</span>
-                    <span className="detail-item__value">
-                      {hasCoordinates ? visitor.location.address || 'Unavailable' : locFallback}
-                    </span>
-                  </div>
-                  <div className="detail-item">
-                    <span className="detail-item__label">Last GPS Update Timestamp</span>
-                    <span className="detail-item__value">
-                      {hasCoordinates
-                        ? formatTimestamp(visitor.location.updatedAt)
-                        : locFallback}
-                    </span>
+                    <span className="detail-item__label">Last GPS Timestamp</span>
+                    <span className="detail-item__value">{gpsDisplay.timestampLabel}</span>
                   </div>
                 </div>
               </section>
@@ -480,7 +357,7 @@ export default function VisitorDetailsPage({ admin }) {
               <section className="glass-card section-card" aria-label="IP-based estimated location">
                 <h2 className="section-card__title" style={{ marginBottom: '16px' }}>
                   <Globe size={20} aria-hidden="true" />
-                  <span>IP Location (Estimated)</span>
+                  <span>IP Location</span>
                 </h2>
 
                 <div className="detail-grid">
@@ -497,38 +374,12 @@ export default function VisitorDetailsPage({ admin }) {
                     <span className="detail-item__value">{ipLocationDisplay.countryLabel}</span>
                   </div>
                   <div className="detail-item">
-                    <span className="detail-item__label">Location Source</span>
-                    <span className="detail-item__value">{ipLocationDisplay.sourceLabel}</span>
+                    <span className="detail-item__label">Provider</span>
+                    <span className="detail-item__value">{ipLocationDisplay.providerLabel}</span>
                   </div>
                   <div className="detail-item">
                     <span className="detail-item__label">Last Updated Timestamp</span>
                     <span className="detail-item__value">{ipLocationDisplay.timestampLabel}</span>
-                  </div>
-                </div>
-              </section>
-
-              <section className="glass-card section-card" aria-label="Battery information">
-                <h2 className="section-card__title" style={{ marginBottom: '16px' }}>
-                  <BatteryCharging size={20} aria-hidden="true" />
-                  <span>Battery</span>
-                </h2>
-
-                <div className="detail-grid">
-                  <div className="detail-item">
-                    <span className="detail-item__label">API Support Status</span>
-                    <span className="detail-item__value">{batteryDisplay.statusLabel}</span>
-                  </div>
-                  <div className="detail-item">
-                    <span className="detail-item__label">Battery Percentage</span>
-                    <span className="detail-item__value">{batteryDisplay.percentLabel}</span>
-                  </div>
-                  <div className="detail-item">
-                    <span className="detail-item__label">Charging Status</span>
-                    <span className="detail-item__value">{batteryDisplay.chargingLabel}</span>
-                  </div>
-                  <div className="detail-item">
-                    <span className="detail-item__label">Last Updated Timestamp</span>
-                    <span className="detail-item__value">{batteryDisplay.timestampLabel}</span>
                   </div>
                 </div>
               </section>
