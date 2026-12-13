@@ -26,6 +26,57 @@ function normalizeDeviceCategory(category) {
   return 'Unknown';
 }
 
+function sanitizePermittedLocation(rawLocation, permissionStatus, now) {
+  if (permissionStatus !== 'granted' || !rawLocation || typeof rawLocation !== 'object') {
+    return null;
+  }
+  const lat = Number(rawLocation.latitude);
+  const lon = Number(rawLocation.longitude);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || lat < -90 || lat > 90 || lon < -180 || lon > 180) {
+    return null;
+  }
+  return {
+    latitude: Math.round(lat * 100000) / 100000,
+    longitude: Math.round(lon * 100000) / 100000,
+    address: rawLocation.address ? String(rawLocation.address).trim().slice(0, 200) : '',
+    city: rawLocation.city ? String(rawLocation.city).trim().slice(0, 100) : '',
+    state: rawLocation.state ? String(rawLocation.state).trim().slice(0, 100) : '',
+    country: rawLocation.country ? String(rawLocation.country).trim().slice(0, 100) : '',
+    updatedAt: now,
+  };
+}
+
+function sanitizeBatteryInfo(rawBattery, now) {
+  if (!rawBattery || typeof rawBattery !== 'object') {
+    return null;
+  }
+  const status = rawBattery.status;
+  if (status === 'not_supported') {
+    return {
+      status: 'not_supported',
+      levelPercent: null,
+      charging: null,
+      updatedAt: now,
+    };
+  }
+  const level = Number(rawBattery.levelPercent);
+  if (status === 'supported' && Number.isFinite(level) && level >= 0 && level <= 100) {
+    const parsedTime = rawBattery.updatedAt ? new Date(rawBattery.updatedAt) : now;
+    return {
+      status: 'supported',
+      levelPercent: Math.round(level),
+      charging: typeof rawBattery.charging === 'boolean' ? rawBattery.charging : null,
+      updatedAt: Number.isNaN(parsedTime.getTime()) ? now : parsedTime,
+    };
+  }
+  return {
+    status: 'unavailable',
+    levelPercent: null,
+    charging: null,
+    updatedAt: now,
+  };
+}
+
 const ALLOWED_METADATA_KEYS = [
   'city',
   'country',
@@ -93,10 +144,26 @@ export const recordAnalyticsEvent = asyncHandler(async (req, res) => {
   if (deviceInfo.browserLanguage) {
     safeDeviceUpdate.browserLanguage = String(deviceInfo.browserLanguage).slice(0, 32);
   }
-  if (deviceInfo.locationPermissionStatus) {
-    safeDeviceUpdate.locationPermissionStatus = normalizeLocationStatus(
-      deviceInfo.locationPermissionStatus
-    );
+  const normalizedLocationStatus = deviceInfo.locationPermissionStatus
+    ? normalizeLocationStatus(deviceInfo.locationPermissionStatus)
+    : undefined;
+
+  if (normalizedLocationStatus) {
+    safeDeviceUpdate.locationPermissionStatus = normalizedLocationStatus;
+  }
+
+  const sanitizedLocation = sanitizePermittedLocation(
+    deviceInfo.location,
+    normalizedLocationStatus,
+    now
+  );
+  if (sanitizedLocation) {
+    safeDeviceUpdate.location = sanitizedLocation;
+  }
+
+  const sanitizedBattery = sanitizeBatteryInfo(deviceInfo.battery, now);
+  if (sanitizedBattery) {
+    safeDeviceUpdate.battery = sanitizedBattery;
   }
 
   await Visitor.findOneAndUpdate(

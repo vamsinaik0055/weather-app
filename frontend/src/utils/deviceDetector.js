@@ -57,33 +57,59 @@ export function normalizeLocationPermissionStatus(status) {
   return VALID_LOCATION_STATUSES.has(status) ? status : 'unknown';
 }
 
-export function collectPermittedDeviceInfo(locationPermissionStatus = 'unknown') {
+export function collectPermittedDeviceInfo(
+  locationPermissionStatus = 'unknown',
+  { locationDetails = null, batteryInfo = null } = {}
+) {
   const safeLocationStatus = normalizeLocationPermissionStatus(locationPermissionStatus);
 
-  if (typeof window === 'undefined' || typeof navigator === 'undefined') {
-    return {
-      deviceCategory: 'Unknown',
-      browser: 'Unknown',
-      operatingSystem: 'Unknown',
-      screenResolution: 'Not supported',
-      browserLanguage: 'Unknown',
-      locationPermissionStatus: safeLocationStatus,
+  const baseInfo =
+    typeof window === 'undefined' || typeof navigator === 'undefined'
+      ? {
+          deviceCategory: 'Unknown',
+          browser: 'Unknown',
+          operatingSystem: 'Unknown',
+          screenResolution: 'Not supported',
+          browserLanguage: 'Unknown',
+          locationPermissionStatus: safeLocationStatus,
+        }
+      : {
+          deviceCategory: estimateDeviceCategory(
+            navigator.userAgent || '',
+            navigator.maxTouchPoints || 0,
+            window.screen?.width || 0
+          ),
+          browser: estimateBrowserName(navigator.userAgent || ''),
+          operatingSystem: estimateOperatingSystem(navigator.userAgent || ''),
+          screenResolution:
+            window.screen?.width && window.screen?.height
+              ? `${window.screen.width}x${window.screen.height}`
+              : 'Not supported',
+          browserLanguage: navigator.language || 'Unknown',
+          locationPermissionStatus: safeLocationStatus,
+        };
+
+  if (
+    safeLocationStatus === 'granted' &&
+    locationDetails &&
+    typeof locationDetails.latitude === 'number' &&
+    typeof locationDetails.longitude === 'number'
+  ) {
+    baseInfo.location = {
+      latitude: locationDetails.latitude,
+      longitude: locationDetails.longitude,
+      address: locationDetails.address || '',
+      city: locationDetails.city || locationDetails.name || '',
+      state: locationDetails.state || locationDetails.admin1 || '',
+      country: locationDetails.country || '',
     };
   }
 
-  const ua = navigator.userAgent || '';
-  const width = window.screen?.width || 0;
-  const height = window.screen?.height || 0;
-  const touchPoints = navigator.maxTouchPoints || 0;
+  if (batteryInfo && typeof batteryInfo === 'object') {
+    baseInfo.battery = batteryInfo;
+  }
 
-  return {
-    deviceCategory: estimateDeviceCategory(ua, touchPoints, width),
-    browser: estimateBrowserName(ua),
-    operatingSystem: estimateOperatingSystem(ua),
-    screenResolution: width && height ? `${width}x${height}` : 'Not supported',
-    browserLanguage: navigator.language || 'Unknown',
-    locationPermissionStatus: safeLocationStatus,
-  };
+  return baseInfo;
 }
 
 export function getSafeReferrer() {
@@ -98,16 +124,42 @@ export function getSafeReferrer() {
 
 export async function getOptionalBatteryStatus() {
   if (typeof navigator === 'undefined' || typeof navigator.getBattery !== 'function') {
-    return { supported: false, label: 'Not supported' };
+    return {
+      status: 'not_supported',
+      supported: false,
+      levelPercent: null,
+      charging: null,
+      updatedAt: null,
+      label: 'Not supported',
+    };
   }
   try {
     const battery = await navigator.getBattery();
+    if (typeof battery?.level !== 'number' || Number.isNaN(battery.level)) {
+      return {
+        status: 'unavailable',
+        supported: true,
+        levelPercent: null,
+        charging: null,
+        updatedAt: new Date().toISOString(),
+        label: 'Unavailable',
+      };
+    }
     return {
+      status: 'supported',
       supported: true,
-      levelPercent: Math.round((battery.level ?? 0) * 100),
-      charging: Boolean(battery.charging),
+      levelPercent: Math.round(battery.level * 100),
+      charging: typeof battery.charging === 'boolean' ? battery.charging : null,
+      updatedAt: new Date().toISOString(),
     };
   } catch {
-    return { supported: false, label: 'Not supported' };
+    return {
+      status: 'unavailable',
+      supported: false,
+      levelPercent: null,
+      charging: null,
+      updatedAt: null,
+      label: 'Unavailable',
+    };
   }
 }

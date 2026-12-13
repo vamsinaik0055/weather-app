@@ -68,7 +68,7 @@ export default function HomePage() {
     [loadWeatherForCity]
   );
 
-  const { locationStatus, locationError, requestLocation } = useAutoLocation({
+  const { locationStatus, locationError, resolvedLocationDetails, requestLocation } = useAutoLocation({
     onLocationResolved: handleResolvedLocation,
   });
 
@@ -79,18 +79,26 @@ export default function HomePage() {
     declineConsent,
     trackEvent,
     trackCitySearch,
-  } = useAnalyticsConsent(locationStatus);
+  } = useAnalyticsConsent(locationStatus, resolvedLocationDetails);
 
   const prevLocationStatus = useRef('checking');
   useEffect(() => {
     if (
       prevLocationStatus.current !== locationStatus &&
-      ['granted', 'denied', 'unavailable', 'timeout'].includes(locationStatus)
+      ['granted', 'denied', 'unavailable', 'timeout', 'unsupported'].includes(locationStatus)
     ) {
       prevLocationStatus.current = locationStatus;
-      trackEvent('location_permission', { permissionStatus: locationStatus }, locationStatus);
+      const meta =
+        locationStatus === 'granted' && resolvedLocationDetails
+          ? {
+              permissionStatus: locationStatus,
+              city: resolvedLocationDetails.city,
+              country: resolvedLocationDetails.country,
+            }
+          : { permissionStatus: locationStatus };
+      trackEvent('location_permission', meta, locationStatus, resolvedLocationDetails);
     }
-  }, [locationStatus, trackEvent]);
+  }, [locationStatus, resolvedLocationDetails, trackEvent]);
 
   const handleEnableLocationClick = () => {
     setShowLocationBanner(true);

@@ -31,6 +31,41 @@ function formatTimeCol(isoString) {
   return d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 }
 
+function formatLocationStatusLabel(status) {
+  const map = {
+    granted: 'Granted',
+    denied: 'Denied',
+    unavailable: 'Unavailable',
+    unsupported: 'Not supported',
+    prompt: 'Prompt',
+    unknown: 'Unknown',
+  };
+  return map[status] || 'Unknown';
+}
+
+function formatVisitorLocationCell(v) {
+  if (v.locationPermissionStatus === 'granted') {
+    const place = [v.location?.city, v.location?.state, v.location?.country]
+      .filter(Boolean)
+      .join(', ');
+    if (place) return place;
+    if (typeof v.location?.latitude === 'number' && typeof v.location?.longitude === 'number') {
+      return `${v.location.latitude.toFixed(3)}, ${v.location.longitude.toFixed(3)}`;
+    }
+    return 'Granted';
+  }
+  return formatLocationStatusLabel(v.locationPermissionStatus);
+}
+
+function formatBatteryCell(battery) {
+  if (!battery || battery.status === 'unavailable') return 'Unavailable';
+  if (battery.status === 'not_supported') return 'Not supported';
+  if (battery.status === 'supported' && typeof battery.levelPercent === 'number') {
+    return `${battery.levelPercent}%${battery.charging ? ' ⚡' : ''}`;
+  }
+  return 'Unavailable';
+}
+
 /**
  * Full Visitor Management & Reports table with search, multi-filters,
  * column sorting, pagination, CSV export, retention cleanup, and row deletion.
@@ -343,6 +378,7 @@ export default function VisitorManagementSection({ onAuthExpired, onDataChanged 
                 </th>
                 <th>Visit Time</th>
                 <th>Location</th>
+                <th>Battery</th>
                 <th>Actions</th>
               </tr>
             </thead>
@@ -357,7 +393,12 @@ export default function VisitorManagementSection({ onAuthExpired, onDataChanged 
                   <td>{formatDateCol(v.lastVisit)}</td>
                   <td>{formatTimeCol(v.lastVisit)}</td>
                   <td>
-                    <span className="status-pill">{v.locationPermissionStatus || 'unknown'}</span>
+                    <span className="status-pill" title={v.location?.address || ''}>
+                      {formatVisitorLocationCell(v)}
+                    </span>
+                  </td>
+                  <td>
+                    <span className="status-pill">{formatBatteryCell(v.battery)}</span>
                   </td>
                   <td>
                     <div className="table-actions">

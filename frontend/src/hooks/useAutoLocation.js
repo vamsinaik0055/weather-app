@@ -15,6 +15,7 @@ import { reverseGeocodeCoords } from '../services/weatherApi';
 export function useAutoLocation({ onLocationResolved }) {
   const [locationStatus, setLocationStatus] = useState('checking');
   const [locationError, setLocationError] = useState('');
+  const [resolvedLocationDetails, setResolvedLocationDetails] = useState(null);
   const hasCheckedStartup = useRef(false);
   const onResolvedRef = useRef(onLocationResolved);
 
@@ -24,6 +25,7 @@ export function useAutoLocation({ onLocationResolved }) {
 
   const fetchCurrentLocationWeather = useCallback(async () => {
     if (!isGeolocationSupported()) {
+      setResolvedLocationDetails(null);
       setLocationStatus('unsupported');
       setLocationError(LOCATION_MESSAGES.unsupported);
       return;
@@ -35,10 +37,19 @@ export function useAutoLocation({ onLocationResolved }) {
     try {
       const coords = await requestBrowserCoordinates();
       const place = await reverseGeocodeCoords(coords.latitude, coords.longitude);
+      setResolvedLocationDetails({
+        latitude: coords.latitude,
+        longitude: coords.longitude,
+        address: place.address || '',
+        city: place.name || '',
+        state: place.admin1 || '',
+        country: place.country || '',
+      });
       setLocationStatus('granted');
       await onResolvedRef.current?.(place);
     } catch (error) {
       const mapped = mapGeolocationError(error);
+      setResolvedLocationDetails(null);
       setLocationStatus(mapped.status);
       setLocationError(mapped.message);
     }
@@ -108,6 +119,7 @@ export function useAutoLocation({ onLocationResolved }) {
   return {
     locationStatus,
     locationError,
+    resolvedLocationDetails,
     requestLocation: fetchCurrentLocationWeather,
   };
 }

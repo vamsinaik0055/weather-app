@@ -311,6 +311,169 @@ describe('Admin Auth, Consent Gate, Dashboard Stats & Visitor Management', () =>
     }
   });
 
+  it('stores location only when permission is granted and validates battery states', async () => {
+    const origFindOne = ConsentRecord.findOne;
+    const origUpsert = Visitor.findOneAndUpdate;
+    const origCreate = AnalyticsEvent.create;
+    const origFindV = Visitor.find;
+
+    try {
+      ConsentRecord.findOne = () => ({
+        sort: () => ({ select: () => ({ lean: async () => ({ consentStatus: 'granted' }) }) }),
+      });
+
+      const updates = [];
+      Visitor.findOneAndUpdate = async (_query, update) => {
+        updates.push(update.$set);
+        return { visitorId: 'v-loc-1', ...update.$set };
+      };
+      AnalyticsEvent.create = async (doc) => ({ _id: 'evt-loc-1', ...doc });
+
+      const sampleLoc = {
+        latitude: 17.385044,
+        longitude: 78.486671,
+        address: 'Banjara Hills, Hyderabad, Telangana, India',
+        city: 'Hyderabad',
+        state: 'Telangana',
+        country: 'India',
+      };
+
+      // Case 1: Granted location + supported battery -> both stored & schema-valid
+      const rGranted = createMockRes();
+      await recordAnalyticsEvent(
+        {
+          body: {
+            visitorId: 'v-loc-1',
+            eventType: 'location_permission',
+            deviceInfo: {
+              deviceCategory: 'Mobile',
+              browser: 'Chrome',
+              operatingSystem: 'Android',
+              locationPermissionStatus: 'granted',
+              location: sampleLoc,
+              battery: {
+                status: 'supported',
+                levelPercent: 84,
+                charging: true,
+                updatedAt: '2026-12-13T10:00:00.000Z',
+              },
+            },
+          },
+        },
+        rGranted,
+        () => {}
+      );
+      assert.equal(rGranted.code, 201);
+      assert.equal(updates[0].locationPermissionStatus, 'granted');
+      assert.equal(updates[0].location.latitude, 17.38504);
+      assert.equal(updates[0].location.longitude, 78.48667);
+      assert.equal(updates[0].location.city, 'Hyderabad');
+      assert.equal(updates[0].location.state, 'Telangana');
+      assert.equal(updates[0].location.country, 'India');
+      assert.equal(updates[0].battery.status, 'supported');
+      assert.equal(updates[0].battery.levelPercent, 84);
+      assert.equal(updates[0].battery.charging, true);
+      assert.equal(new Visitor({ visitorId: 'v-loc-1', ...updates[0] }).validateSync(), undefined);
+
+      // Case 2: Denied location + not_supported battery -> coordinates stripped, battery marked not_supported
+      const rDenied = createMockRes();
+      await recordAnalyticsEvent(
+        {
+          body: {
+            visitorId: 'v-loc-2',
+            eventType: 'location_permission',
+            deviceInfo: {
+              deviceCategory: 'Desktop',
+              browser: 'Firefox',
+              operatingSystem: 'Windows',
+              locationPermissionStatus: 'denied',
+              location: sampleLoc,
+              battery: { status: 'not_supported' },
+            },
+          },
+        },
+        rDenied,
+        () => {}
+      );
+      assert.equal(rDenied.code, 201);
+      assert.equal(updates[1].locationPermissionStatus, 'denied');
+      assert.equal(updates[1].location, undefined);
+      assert.equal(updates[1].battery.status, 'not_supported');
+      assert.equal(updates[1].battery.levelPercent, null);
+      assert.equal(updates[1].battery.charging, null);
+      assert.equal(new Visitor({ visitorId: 'v-loc-2', ...updates[1] }).validateSync(), undefined);
+
+      // Case 3: Unavailable location -> coordinates stripped
+      const rUnavail = createMockRes();
+      await recordAnalyticsEvent(
+        {
+          body: {
+            visitorId: 'v-loc-3',
+            eventType: 'location_permission',
+            deviceInfo: {
+              locationPermissionStatus: 'unavailable',
+              location: sampleLoc,
+              battery: { status: 'unavailable' },
+            },
+          },
+        },
+        rUnavail,
+        () => {}
+      );
+      assert.equal(rUnavail.code, 201);
+      assert.equal(updates[2].location, undefined);
+      assert.equal(updates[2].battery.status, 'unavailable');
+
+      // Verify CSV export includes Location and Battery columns
+      Visitor.find = () => ({
+        sort: () => ({
+          limit: () => ({
+            select: () => ({
+              lean: async () => [
+                {
+                  visitorId: 'v-loc-1',
+                  deviceCategory: 'Mobile',
+                  browser: 'Chrome',
+                  operatingSystem: 'Android',
+                  screenResolution: '390x844',
+                  locationPermissionStatus: 'granted',
+                  location: sampleLoc,
+                  battery: { status: 'supported', levelPercent: 84, charging: true },
+                  firstVisit: new Date('2026-12-13T09:00:00.000Z'),
+                  lastVisit: new Date('2026-12-13T10:00:00.000Z'),
+                },
+                {
+                  visitorId: 'v-loc-2',
+                  deviceCategory: 'Desktop',
+                  browser: 'Firefox',
+                  operatingSystem: 'Windows',
+                  screenResolution: '1920x1080',
+                  locationPermissionStatus: 'denied',
+                  battery: { status: 'not_supported', levelPercent: null, charging: null },
+                  firstVisit: new Date('2026-12-13T09:00:00.000Z'),
+                  lastVisit: new Date('2026-12-13T10:00:00.000Z'),
+                },
+              ],
+            }),
+          }),
+        }),
+      });
+      const rCsv = createMockRes();
+      await exportVisitorsCsv({ query: {} }, rCsv, () => {});
+      assert.equal(rCsv.code, 200);
+      assert.ok(rCsv.body.includes('Location'));
+      assert.ok(rCsv.body.includes('Battery'));
+      assert.ok(rCsv.body.includes('Hyderabad'));
+      assert.ok(rCsv.body.includes('84%'));
+      assert.ok(rCsv.body.includes('Not supported'));
+    } finally {
+      ConsentRecord.findOne = origFindOne;
+      Visitor.findOneAndUpdate = origUpsert;
+      AnalyticsEvent.create = origCreate;
+      Visitor.find = origFindV;
+    }
+  });
+
   it('computes dashboard stats, visitor filters, CSV export, deletion, and retention', async () => {
     const filter = buildVisitorFilterQuery({
       search: 'v-1',

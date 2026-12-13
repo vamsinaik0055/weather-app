@@ -49,6 +49,25 @@ const visitorSchema = new mongoose.Schema(
       enum: ['granted', 'prompt', 'denied', 'unavailable', 'unsupported', 'unknown'],
       default: 'unknown',
     },
+    location: {
+      latitude: { type: Number, min: -90, max: 90, default: null },
+      longitude: { type: Number, min: -180, max: 180, default: null },
+      address: { type: String, trim: true, maxlength: 200, default: '' },
+      city: { type: String, trim: true, maxlength: 100, default: '' },
+      state: { type: String, trim: true, maxlength: 100, default: '' },
+      country: { type: String, trim: true, maxlength: 100, default: '' },
+      updatedAt: { type: Date, default: null },
+    },
+    battery: {
+      status: {
+        type: String,
+        enum: ['supported', 'not_supported', 'unavailable'],
+        default: 'unavailable',
+      },
+      levelPercent: { type: Number, min: 0, max: 100, default: null },
+      charging: { type: Boolean, default: null },
+      updatedAt: { type: Date, default: null },
+    },
     firstVisit: {
       type: Date,
       required: true,

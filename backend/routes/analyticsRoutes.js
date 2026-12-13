@@ -25,6 +25,8 @@ router.post(
     body('deviceInfo.deviceCategory')
       .optional()
       .isIn(['Mobile', 'Tablet', 'Desktop', 'Unknown']),
+    body('deviceInfo.location').optional().isObject(),
+    body('deviceInfo.battery').optional().isObject(),
     body('metadata').optional().isObject(),
   ],
   validateRequest,

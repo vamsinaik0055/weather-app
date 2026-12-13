@@ -7,6 +7,7 @@ import {
 } from '../services/analyticsApi';
 import {
   collectPermittedDeviceInfo,
+  getOptionalBatteryStatus,
   getSafeReferrer,
 } from '../utils/deviceDetector';
 
@@ -53,9 +54,9 @@ function getOrCreateVisitorId() {
 
 /**
  * Manages privacy-compliant analytics consent and guarantees ConsentRecord
- * is persisted on the backend before analytics or search events are dispatched.
+ * is persisted on the backend before analytics, location, or battery events are sent.
  */
-export function useAnalyticsConsent(locationStatus = 'unknown') {
+export function useAnalyticsConsent(locationStatus = 'unknown', resolvedLocationDetails = null) {
   const [consentStatus, setConsentStatus] = useState(getStoredConsent);
   const [visitorId, setVisitorId] = useState(() => {
     try {
@@ -102,10 +103,6 @@ export function useAnalyticsConsent(locationStatus = 'unknown') {
     }
   };
 
-  /**
-   * Ensures ConsentRecord('granted') exists in MongoDB before sending events.
-   * Deduplicates concurrent sync calls and heals failed cold-start requests.
-   */
   const ensureServerConsent = useCallback(async (id, { force = false } = {}) => {
     if (!id || activeStatusRef.current !== 'granted') {
       return false;
@@ -141,9 +138,6 @@ export function useAnalyticsConsent(locationStatus = 'unknown') {
     return syncPromise;
   }, []);
 
-  /**
-   * Sends a backend analytics POST and re-syncs consent once if the server returns 403.
-   */
   const sendWithConsentRetry = useCallback(
     async (id, senderFn) => {
       const ready = await ensureServerConsent(id);
@@ -168,18 +162,24 @@ export function useAnalyticsConsent(locationStatus = 'unknown') {
     }
     hasLoggedVisit.current = true;
 
-    const deviceInfo = collectPermittedDeviceInfo(locationStatus);
-    const referrer = getSafeReferrer();
+    (async () => {
+      const batteryInfo = await getOptionalBatteryStatus();
+      const deviceInfo = collectPermittedDeviceInfo(locationStatus, {
+        locationDetails: resolvedLocationDetails,
+        batteryInfo,
+      });
+      const referrer = getSafeReferrer();
 
-    sendWithConsentRetry(visitorId, () =>
-      sendAnalyticsEvent({
-        visitorId,
-        eventType: 'visit',
-        deviceInfo,
-        metadata: referrer ? { referrer } : {},
-      })
-    );
-  }, [consentStatus, visitorId, locationStatus, sendWithConsentRetry]);
+      await sendWithConsentRetry(visitorId, () =>
+        sendAnalyticsEvent({
+          visitorId,
+          eventType: 'visit',
+          deviceInfo,
+          metadata: referrer ? { referrer } : {},
+        })
+      );
+    })();
+  }, [consentStatus, visitorId, locationStatus, resolvedLocationDetails, sendWithConsentRetry]);
 
   const grantConsent = useCallback(async () => {
     const id = getOrCreateVisitorId();
@@ -189,15 +189,20 @@ export function useAnalyticsConsent(locationStatus = 'unknown') {
     const synced = await ensureServerConsent(id, { force: true });
     if (!synced) return;
 
-    const deviceInfo = collectPermittedDeviceInfo(locationStatus);
+    const batteryInfo = await getOptionalBatteryStatus();
+    const deviceInfo = collectPermittedDeviceInfo(locationStatus, {
+      locationDetails: resolvedLocationDetails,
+      batteryInfo,
+    });
     const referrer = getSafeReferrer();
+
     await sendAnalyticsEvent({
       visitorId: id,
       eventType: 'visit',
       deviceInfo,
       metadata: referrer ? { referrer } : {},
     });
-  }, [locationStatus, ensureServerConsent]);
+  }, [locationStatus, resolvedLocationDetails, ensureServerConsent]);
 
   const declineConsent = useCallback(async () => {
     hasLoggedVisit.current = false;
@@ -227,13 +232,22 @@ export function useAnalyticsConsent(locationStatus = 'unknown') {
   );
 
   const trackEvent = useCallback(
-    async (eventType, metadata = {}, overrideLocationStatus) => {
+    async (eventType, metadata = {}, overrideLocationStatus, overrideLocationDetails) => {
       const id = activeVisitorIdRef.current || visitorId;
       if (activeStatusRef.current !== 'granted' || !id) return;
 
+      const batteryInfo = await getOptionalBatteryStatus();
       const deviceInfo = collectPermittedDeviceInfo(
-        overrideLocationStatus || locationStatus
+        overrideLocationStatus || locationStatus,
+        {
+          locationDetails:
+            overrideLocationDetails !== undefined
+              ? overrideLocationDetails
+              : resolvedLocationDetails,
+          batteryInfo,
+        }
       );
+
       await sendWithConsentRetry(id, () =>
         sendAnalyticsEvent({
           visitorId: id,
@@ -243,7 +257,7 @@ export function useAnalyticsConsent(locationStatus = 'unknown') {
         })
       );
     },
-    [visitorId, locationStatus, sendWithConsentRetry]
+    [visitorId, locationStatus, resolvedLocationDetails, sendWithConsentRetry]
   );
 
   const trackCitySearch = useCallback(

@@ -18,8 +18,9 @@ export default function ConsentBanner({ consentStatus, isDntEnabled, onAccept, o
         </div>
         <p className="consent-banner__text">
           With your permission, Weather collects a random visitor ID, estimated device category,
-          browser, OS, screen size, language, and searched city names to help improve the site.
-          Precise GPS coordinates and personal files are never sent to analytics.{' '}
+          browser, OS, screen size, language, searched cities, supported battery status, and
+          city/coordinates <strong>only if</strong> you also grant browser location permission.
+          Passwords and personal files are never collected, and location is never shared publicly.{' '}
           {isDntEnabled && (
             <span>(Your browser Do Not Track setting is respected unless you opt in.) </span>
           )}

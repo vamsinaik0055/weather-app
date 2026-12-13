@@ -99,7 +99,7 @@ export const listVisitors = asyncHandler(async (req, res) => {
       .skip(skip)
       .limit(limit)
       .select(
-        'visitorId deviceCategory browser operatingSystem screenResolution browserLanguage locationPermissionStatus firstVisit lastVisit'
+        'visitorId deviceCategory browser operatingSystem screenResolution browserLanguage locationPermissionStatus location battery firstVisit lastVisit'
       )
       .lean(),
     Visitor.countDocuments(filter),
@@ -136,7 +136,7 @@ export const getVisitorDetails = asyncHandler(async (req, res) => {
   const [visitor, events, consentRecords] = await Promise.all([
     Visitor.findOne({ visitorId })
       .select(
-        'visitorId deviceCategory browser operatingSystem screenResolution browserLanguage locationPermissionStatus firstVisit lastVisit'
+        'visitorId deviceCategory browser operatingSystem screenResolution browserLanguage locationPermissionStatus location battery firstVisit lastVisit'
       )
       .lean(),
     AnalyticsEvent.find({ visitorId })
@@ -201,7 +201,7 @@ export const exportVisitorsCsv = asyncHandler(async (req, res) => {
     .sort({ [sortField]: sortDirection })
     .limit(5000)
     .select(
-      'visitorId deviceCategory browser operatingSystem screenResolution browserLanguage locationPermissionStatus firstVisit lastVisit'
+      'visitorId deviceCategory browser operatingSystem screenResolution browserLanguage locationPermissionStatus location battery firstVisit lastVisit'
     )
     .lean();
 
@@ -213,12 +213,25 @@ export const exportVisitorsCsv = asyncHandler(async (req, res) => {
     'Screen Resolution',
     'Browser Language',
     'Location Status',
+    'Location',
+    'Battery',
     'First Visit',
     'Last Visit',
   ];
 
-  const rows = visitors.map((v) =>
-    [
+  const rows = visitors.map((v) => {
+    const locLabel =
+      v.locationPermissionStatus === 'granted' && (v.location?.city || v.location?.country)
+        ? [v.location.city, v.location.state, v.location.country].filter(Boolean).join(', ')
+        : v.locationPermissionStatus || 'unknown';
+    const batLabel =
+      v.battery?.status === 'supported' && typeof v.battery.levelPercent === 'number'
+        ? `${v.battery.levelPercent}%${v.battery.charging ? ' (Charging)' : ''}`
+        : v.battery?.status === 'not_supported'
+          ? 'Not supported'
+          : 'Unavailable';
+
+    return [
       v.visitorId,
       v.deviceCategory,
       v.browser,
@@ -226,12 +239,14 @@ export const exportVisitorsCsv = asyncHandler(async (req, res) => {
       v.screenResolution,
       v.browserLanguage,
       v.locationPermissionStatus,
+      locLabel,
+      batLabel,
       v.firstVisit ? new Date(v.firstVisit).toISOString() : '',
       v.lastVisit ? new Date(v.lastVisit).toISOString() : '',
     ]
       .map(escapeCsvCell)
-      .join(',')
-  );
+      .join(',');
+  });
 
   const csvContent = [headers.join(','), ...rows].join('\r\n');
   const fileDate = new Date().toISOString().slice(0, 10);

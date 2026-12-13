@@ -63,10 +63,12 @@ export default function PrivacyPolicyPage() {
               <h2>1. How Location Permission Works</h2>
               <p>
                 When you click <strong>Enable My Location</strong>, your browser asks for your
-                permission to share approximate or device coordinates solely to look up your local
-                weather forecast. If you decline, you can always search for any city manually.
-                Weather never bypasses browser permissions and never sends your precise latitude or
-                longitude to our private analytics database.
+                permission to share your coordinates solely to look up your local weather forecast.
+                If you decline, you can always search for any city manually. Weather never bypasses
+                browser permissions. Only if you grant <strong>both</strong> browser location
+                permission and optional analytics consent do we save your permitted location
+                (coordinates and reverse-geocoded city, state, country, and area address) in our
+                private owner-only database—never exposed publicly.
               </p>
             </section>
 
@@ -84,6 +86,15 @@ export default function PrivacyPolicyPage() {
                 <li>Estimated browser name and operating system</li>
                 <li>Screen resolution, preferred browser language, and referring site</li>
                 <li>Visit date/time, location permission outcome, and searched city names</li>
+                <li>
+                  Optional battery percentage and charging state (with timestamp) only if your
+                  browser supports the Battery Status API (otherwise recorded as &ldquo;Not
+                  supported&rdquo; or &ldquo;Unavailable&rdquo;)
+                </li>
+                <li>
+                  Permitted location details only when you explicitly grant browser location
+                  permission
+                </li>
               </ul>
               <p>
                 We <strong>never</strong> collect passwords, contacts, files, messages, or exact

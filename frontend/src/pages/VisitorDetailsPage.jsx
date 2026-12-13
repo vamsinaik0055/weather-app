@@ -4,6 +4,8 @@ import {
   Activity,
   AlertCircle,
   ArrowLeft,
+  BatteryCharging,
+  MapPin,
   ShieldCheck,
   Trash2,
 } from 'lucide-react';
@@ -23,6 +25,24 @@ function formatTimestamp(isoString) {
     hour: 'numeric',
     minute: '2-digit',
   });
+}
+
+function formatLocationStatusText(status) {
+  const map = {
+    granted: 'Granted',
+    denied: 'Permission denied',
+    unavailable: 'Location unavailable',
+    unsupported: 'Not supported by browser',
+    prompt: 'Not yet granted (Prompt)',
+    unknown: 'Unknown',
+  };
+  return map[status] || 'Unknown';
+}
+
+function formatBatteryStatusText(battery) {
+  if (!battery || battery.status === 'unavailable') return 'Unavailable';
+  if (battery.status === 'not_supported') return 'Not supported';
+  return 'Supported';
 }
 
 /**
@@ -173,7 +193,9 @@ export default function VisitorDetailsPage({ admin }) {
                   </div>
                   <div className="detail-item">
                     <span className="detail-item__label">Location Permission</span>
-                    <span className="detail-item__value">{visitor.locationPermissionStatus}</span>
+                    <span className="detail-item__value">
+                      {formatLocationStatusText(visitor.locationPermissionStatus)}
+                    </span>
                   </div>
                   <div className="detail-item">
                     <span className="detail-item__label">First Visit</span>
@@ -182,6 +204,110 @@ export default function VisitorDetailsPage({ admin }) {
                   <div className="detail-item">
                     <span className="detail-item__label">Last Visit</span>
                     <span className="detail-item__value">{formatTimestamp(visitor.lastVisit)}</span>
+                  </div>
+                </div>
+              </section>
+
+              <section className="glass-card section-card" aria-label="Permitted location details">
+                <h2 className="section-card__title" style={{ marginBottom: '16px' }}>
+                  <MapPin size={20} aria-hidden="true" />
+                  <span>Location Details</span>
+                </h2>
+
+                {visitor.locationPermissionStatus === 'granted' &&
+                typeof visitor.location?.latitude === 'number' ? (
+                  <div className="detail-grid">
+                    <div className="detail-item">
+                      <span className="detail-item__label">Status</span>
+                      <span className="detail-item__value">
+                        {formatLocationStatusText(visitor.locationPermissionStatus)}
+                      </span>
+                    </div>
+                    <div className="detail-item">
+                      <span className="detail-item__label">Address / Area</span>
+                      <span className="detail-item__value">
+                        {visitor.location.address || 'Unavailable'}
+                      </span>
+                    </div>
+                    <div className="detail-item">
+                      <span className="detail-item__label">City</span>
+                      <span className="detail-item__value">
+                        {visitor.location.city || 'Unavailable'}
+                      </span>
+                    </div>
+                    <div className="detail-item">
+                      <span className="detail-item__label">State / Region</span>
+                      <span className="detail-item__value">
+                        {visitor.location.state || 'Unavailable'}
+                      </span>
+                    </div>
+                    <div className="detail-item">
+                      <span className="detail-item__label">Country</span>
+                      <span className="detail-item__value">
+                        {visitor.location.country || 'Unavailable'}
+                      </span>
+                    </div>
+                    <div className="detail-item">
+                      <span className="detail-item__label">Coordinates (Lat, Lon)</span>
+                      <span className="detail-item__value mono-cell">
+                        {visitor.location.latitude}, {visitor.location.longitude}
+                      </span>
+                    </div>
+                    <div className="detail-item">
+                      <span className="detail-item__label">Location Updated</span>
+                      <span className="detail-item__value">
+                        {formatTimestamp(visitor.location.updatedAt)}
+                      </span>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="hero-card__summary">
+                    Location status: <strong>{formatLocationStatusText(visitor.locationPermissionStatus)}</strong>.
+                    Coordinates and address details are only collected when browser location permission is explicitly granted.
+                  </p>
+                )}
+              </section>
+
+              <section className="glass-card section-card" aria-label="Battery information">
+                <h2 className="section-card__title" style={{ marginBottom: '16px' }}>
+                  <BatteryCharging size={20} aria-hidden="true" />
+                  <span>Battery Information</span>
+                </h2>
+
+                <div className="detail-grid">
+                  <div className="detail-item">
+                    <span className="detail-item__label">Battery API Status</span>
+                    <span className="detail-item__value">
+                      {formatBatteryStatusText(visitor.battery)}
+                    </span>
+                  </div>
+                  <div className="detail-item">
+                    <span className="detail-item__label">Battery Percentage</span>
+                    <span className="detail-item__value">
+                      {visitor.battery?.status === 'supported' &&
+                      typeof visitor.battery?.levelPercent === 'number'
+                        ? `${visitor.battery.levelPercent}%`
+                        : formatBatteryStatusText(visitor.battery)}
+                    </span>
+                  </div>
+                  <div className="detail-item">
+                    <span className="detail-item__label">Charging State</span>
+                    <span className="detail-item__value">
+                      {visitor.battery?.status === 'supported' &&
+                      typeof visitor.battery?.charging === 'boolean'
+                        ? visitor.battery.charging
+                          ? 'Charging'
+                          : 'On battery'
+                        : formatBatteryStatusText(visitor.battery)}
+                    </span>
+                  </div>
+                  <div className="detail-item">
+                    <span className="detail-item__label">Reading Timestamp</span>
+                    <span className="detail-item__value">
+                      {visitor.battery?.updatedAt
+                        ? formatTimestamp(visitor.battery.updatedAt)
+                        : '--'}
+                    </span>
                   </div>
                 </div>
               </section>

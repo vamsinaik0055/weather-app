@@ -40,11 +40,20 @@ export async function reverseGeocodeCoords(latitude, longitude, { signal } = {})
       throw new Error(`Reverse geocoding failed (${response.status})`);
     }
     const data = await response.json();
+    const city = data.city || data.locality || data.principalSubdivision || 'Your Location';
+    const state = data.principalSubdivision || '';
+    const country = data.countryName || '';
+    const addressParts = [data.locality, data.city, state, country]
+      .map((part) => (part ? String(part).trim() : ''))
+      .filter(Boolean);
+    const uniqueAddressParts = [...new Set(addressParts)];
+
     const resolved = {
-      name: data.city || data.locality || data.principalSubdivision || 'Your Location',
-      admin1: data.principalSubdivision || '',
-      country: data.countryName || '',
+      name: city,
+      admin1: state,
+      country,
       countryCode: data.countryCode || '',
+      address: uniqueAddressParts.join(', '),
       latitude,
       longitude,
     };
@@ -57,6 +66,7 @@ export async function reverseGeocodeCoords(latitude, longitude, { signal } = {})
       admin1: `${latitude.toFixed(2)}°, ${longitude.toFixed(2)}°`,
       country: '',
       countryCode: '',
+      address: '',
       latitude,
       longitude,
     };
