@@ -7,7 +7,8 @@ import { env, validateProductionEnv } from './config/env.js';
 import { connectDatabase, disconnectDatabase } from './config/db.js';
 import { purgeExpiredRecords } from './services/retentionService.js';
 import apiRoutes from './routes/index.js';
-import { apiRateLimiter } from './middleware/rateLimiter.js';
+import healthRoutes from './routes/healthRoutes.js';
+import { createApiRateLimiter } from './middleware/rateLimiter.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 
 /**
@@ -41,8 +42,11 @@ export function createApp() {
   app.use(express.urlencoded({ extended: false }));
   app.use(cookieParser());
 
-  // Rate limiting on all /api routes
-  app.use('/api', apiRateLimiter);
+  // Mount health check before rate limiting so platform health probes never hit 429
+  app.use('/api/health', healthRoutes);
+
+  // Rate limiting on all other /api routes
+  app.use('/api', createApiRateLimiter());
 
   // Mount version-clean REST API routes
   app.use('/api', apiRoutes);

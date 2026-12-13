@@ -1,18 +1,27 @@
 import rateLimit from 'express-rate-limit';
 
 /**
- * General API rate limiter to protect all backend endpoints from abuse.
+ * Creates a general API rate limiter to protect backend endpoints from abuse.
+ * Excludes /api/health so Render platform health checks are never throttled.
  */
-export const apiRateLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 200,
-  standardHeaders: 'draft-7',
-  legacyHeaders: false,
-  message: {
-    success: false,
-    message: 'Too many requests from this IP. Please try again later.',
-  },
-});
+export function createApiRateLimiter(max = 200) {
+  return rateLimit({
+    windowMs: 15 * 60 * 1000, // 15 minutes
+    max,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    skip: (req) =>
+      req.path === '/health' ||
+      req.path === '/health/' ||
+      req.originalUrl === '/api/health',
+    message: {
+      success: false,
+      message: 'Too many requests from this IP. Please try again later.',
+    },
+  });
+}
+
+export const apiRateLimiter = createApiRateLimiter();
 
 /**
  * Stricter rate limiter reserved for admin authentication routes (Phase 8).

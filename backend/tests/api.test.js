@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
-import app from '../server.js';
+import app, { createApp } from '../server.js';
 import { env } from '../config/env.js';
 import {
   AdminUser,
@@ -72,13 +72,18 @@ function createMockRes() {
 }
 
 describe('Backend HTTP, Security, CORS, Validation & Auth Protection', () => {
-  it('GET /api/health returns 200 with security and rate-limit headers', async () => {
+  it('GET /api/health returns 200 with security headers and bypasses rate limiter', async () => {
     const res = await fetch(`${baseUrl}/api/health`);
     const json = await res.json();
     assert.equal(res.status, 200);
     assert.equal(json.status, 'ok');
     assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
-    assert.ok(res.headers.get('ratelimit'));
+    assert.equal(res.headers.get('ratelimit'), null);
+
+    // Confirm other API endpoints still enforce and advertise rate-limit headers
+    const limitedRes = await fetch(`${baseUrl}/api/auth/me`);
+    assert.equal(limitedRes.status, 401);
+    assert.ok(limitedRes.headers.get('ratelimit'));
   });
 
   it('allows configured CORS origin and blocks unknown origin', async () => {
@@ -136,6 +141,28 @@ describe('Backend HTTP, Security, CORS, Validation & Auth Protection', () => {
       lastStatus = res.status;
     }
     assert.equal(lastStatus, 429);
+  });
+
+  it('keeps GET /api/health returning 200 even after general API rate limit reaches 429', async () => {
+    const isolatedServer = http.createServer(createApp());
+    await new Promise((resolve) => isolatedServer.listen(0, '127.0.0.1', resolve));
+    const isolatedBase = `http://127.0.0.1:${isolatedServer.address().port}`;
+
+    try {
+      let lastApiStatus = 0;
+      for (let i = 0; i < 201; i += 1) {
+        const res = await fetch(`${isolatedBase}/api/unknown`);
+        lastApiStatus = res.status;
+      }
+      assert.equal(lastApiStatus, 429);
+
+      const healthRes = await fetch(`${isolatedBase}/api/health`);
+      const healthJson = await healthRes.json();
+      assert.equal(healthRes.status, 200);
+      assert.equal(healthJson.status, 'ok');
+    } finally {
+      await new Promise((resolve) => isolatedServer.close(resolve));
+    }
   });
 });
 
