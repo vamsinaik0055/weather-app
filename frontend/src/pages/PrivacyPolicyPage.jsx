@@ -1,0 +1,148 @@
+import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { ArrowLeft, CheckCircle2, Shield, Trash2 } from 'lucide-react';
+import { useTheme } from '../hooks/useTheme';
+import { useAnalyticsConsent } from '../hooks/useAnalyticsConsent';
+
+/**
+ * Dedicated Privacy Policy & Visitor Privacy Controls page (/privacy).
+ */
+export default function PrivacyPolicyPage() {
+  useTheme();
+  const {
+    consentStatus,
+    visitorId,
+    grantConsent,
+    withdrawConsent,
+  } = useAnalyticsConsent();
+  const [actionMessage, setActionMessage] = useState('');
+
+  const handleGrant = async () => {
+    await grantConsent();
+    setActionMessage('Optional analytics consent has been enabled.');
+  };
+
+  const handleWithdraw = async () => {
+    await withdrawConsent({ deleteData: false });
+    setActionMessage('Your consent has been withdrawn. No further analytics will be sent.');
+  };
+
+  const handleDeleteData = async () => {
+    await withdrawConsent({ deleteData: true });
+    setActionMessage(
+      'Your analytics consent was withdrawn and any stored analytics records for your Visitor ID were requested for deletion.'
+    );
+  };
+
+  return (
+    <div className="app-shell">
+      <div className="sky-backdrop" aria-hidden="true">
+        <div className="sky-orb sky-orb--sun" />
+        <div className="sky-orb sky-orb--cloud" />
+      </div>
+
+      <main className="main-content" style={{ paddingTop: '28px' }}>
+        <div className="container">
+          <div style={{ marginBottom: '18px' }}>
+            <Link to="/" className="btn-pill" style={{ textDecoration: 'none' }}>
+              <ArrowLeft size={16} aria-hidden="true" />
+              <span>Back to Weather</span>
+            </Link>
+          </div>
+
+          <article className="glass-card privacy-card">
+            <div className="privacy-card__header">
+              <Shield size={30} color="#84EBFF" aria-hidden="true" />
+              <div>
+                <h1 className="privacy-card__title">Privacy Policy</h1>
+                <p className="hero-card__date">Policy Version 1.0 • Simple &amp; Transparent</p>
+              </div>
+            </div>
+
+            <section className="privacy-section">
+              <h2>1. How Location Permission Works</h2>
+              <p>
+                When you click <strong>Enable My Location</strong>, your browser asks for your
+                permission to share approximate or device coordinates solely to look up your local
+                weather forecast. If you decline, you can always search for any city manually.
+                Weather never bypasses browser permissions and never sends your precise latitude or
+                longitude to our private analytics database.
+              </p>
+            </section>
+
+            <section className="privacy-section">
+              <h2>2. Optional Visitor Analytics &amp; Why We Collect It</h2>
+              <p>
+                Analytics are completely optional and turned off until you choose{' '}
+                <strong>Allow Analytics</strong>. We use aggregated analytics solely to understand
+                which screen sizes, browsers, and city forecasts visitors use most so we can keep
+                Weather reliable and fast. When consented, we record only:
+              </p>
+              <ul>
+                <li>A random Visitor ID generated in your browser</li>
+                <li>Estimated device category (Mobile, Tablet, or Desktop)</li>
+                <li>Estimated browser name and operating system</li>
+                <li>Screen resolution, preferred browser language, and referring site</li>
+                <li>Visit date/time, location permission outcome, and searched city names</li>
+              </ul>
+              <p>
+                We <strong>never</strong> collect passwords, contacts, files, messages, or exact
+                hardware phone models.
+              </p>
+            </section>
+
+            <section className="privacy-section">
+              <h2>3. Third-Party Weather Services</h2>
+              <p>
+                City search and weather forecasts use the Open-Meteo API. When you use browser
+                location for weather, your coordinates are sent directly from your browser to
+                BigDataCloud (reverse geocoding to identify your city) and Open-Meteo (forecast
+                data).
+              </p>
+            </section>
+
+            <section className="privacy-section">
+              <h2>4. Data Retention &amp; Your Controls</h2>
+              <p>
+                Consented visitor analytics are retained for up to 90 days before automatic cleanup.
+                You can withdraw consent or delete your analytics records at any time below.
+              </p>
+
+              <div className="privacy-controls">
+                <p className="privacy-controls__status">
+                  Current Analytics Status:{' '}
+                  <strong>{consentStatus.toUpperCase()}</strong>
+                  {visitorId ? ` (Visitor ID: ${visitorId.slice(0, 8)}...)` : ''}
+                </p>
+
+                <div className="privacy-controls__buttons">
+                  {consentStatus !== 'granted' ? (
+                    <button type="button" className="btn-pill btn-pill--primary" onClick={handleGrant}>
+                      <CheckCircle2 size={16} aria-hidden="true" />
+                      <span>Allow Optional Analytics</span>
+                    </button>
+                  ) : (
+                    <button type="button" className="btn-pill" onClick={handleWithdraw}>
+                      Withdraw Consent
+                    </button>
+                  )}
+
+                  <button type="button" className="btn-pill" onClick={handleDeleteData}>
+                    <Trash2 size={16} aria-hidden="true" />
+                    <span>Delete My Analytics Data</span>
+                  </button>
+                </div>
+
+                {actionMessage && (
+                  <div className="inline-feedback" role="status" style={{ marginTop: '12px', marginBottom: 0 }}>
+                    <span>{actionMessage}</span>
+                  </div>
+                )}
+              </div>
+            </section>
+          </article>
+        </div>
+      </main>
+    </div>
+  );
+}

@@ -1,0 +1,352 @@
+import { after, before, describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import bcrypt from 'bcryptjs';
+import jwt from 'jsonwebtoken';
+import app from '../server.js';
+import { env } from '../config/env.js';
+import {
+  AdminUser,
+  AnalyticsEvent,
+  ConsentRecord,
+  Visitor,
+  WeatherSearch,
+} from '../models/index.js';
+import { loginAdmin, logoutAdmin } from '../controllers/authController.js';
+import { requireAdminAuth } from '../middleware/authMiddleware.js';
+import { recordAnalyticsEvent } from '../controllers/analyticsController.js';
+import { getAdminDashboardStats } from '../controllers/adminController.js';
+import {
+  buildVisitorFilterQuery,
+  exportVisitorsCsv,
+  listVisitors,
+  removeVisitorRecord,
+  runRetentionCleanup,
+} from '../controllers/visitorController.js';
+
+let server;
+let baseUrl;
+
+before(async () => {
+  server = http.createServer(app);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  baseUrl = `http://127.0.0.1:${server.address().port}`;
+});
+
+after(async () => {
+  if (server) {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+function createMockRes() {
+  return {
+    code: 0,
+    headers: {},
+    body: null,
+    cookies: {},
+    cleared: [],
+    status(c) {
+      this.code = c;
+      return this;
+    },
+    setHeader(k, v) {
+      this.headers[k] = v;
+    },
+    json(b) {
+      this.body = b;
+      return this;
+    },
+    send(b) {
+      this.body = b;
+      return this;
+    },
+    cookie(k, v, o) {
+      this.cookies[k] = { v, o };
+    },
+    clearCookie(k) {
+      this.cleared.push(k);
+    },
+  };
+}
+
+describe('Backend HTTP, Security, CORS, Validation & Auth Protection', () => {
+  it('GET /api/health returns 200 with security and rate-limit headers', async () => {
+    const res = await fetch(`${baseUrl}/api/health`);
+    const json = await res.json();
+    assert.equal(res.status, 200);
+    assert.equal(json.status, 'ok');
+    assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
+    assert.ok(res.headers.get('ratelimit'));
+  });
+
+  it('allows configured CORS origin and blocks unknown origin', async () => {
+    const allowed = await fetch(`${baseUrl}/api/health`, {
+      headers: { Origin: 'http://localhost:5173' },
+    });
+    assert.equal(allowed.status, 200);
+    assert.equal(allowed.headers.get('access-control-allow-origin'), 'http://localhost:5173');
+
+    const blocked = await fetch(`${baseUrl}/api/health`, {
+      headers: { Origin: 'https://unauthorized.example.com' },
+    });
+    assert.equal(blocked.status, 403);
+  });
+
+  it('rejects invalid request payloads and malformed JSON with 400', async () => {
+    const badConsent = await fetch(`${baseUrl}/api/consent`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ visitorId: 'v1', consentStatus: 'invalid' }),
+    });
+    assert.equal(badConsent.status, 400);
+
+    const badJson = await fetch(`${baseUrl}/api/consent`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{invalid-json',
+    });
+    assert.equal(badJson.status, 400);
+  });
+
+  it('protects all admin, visitor, and analytics read endpoints with 401', async () => {
+    const endpoints = [
+      '/api/auth/me',
+      '/api/admin/stats',
+      '/api/admin/export/csv',
+      '/api/visitors',
+      '/api/analytics/events',
+      '/api/weather-searches',
+    ];
+    for (const path of endpoints) {
+      const res = await fetch(`${baseUrl}${path}`);
+      assert.equal(res.status, 401, `${path} should reject unauthenticated requests`);
+    }
+  });
+
+  it('enforces login rate limiting after repeated requests', async () => {
+    let lastStatus = 0;
+    for (let i = 0; i < 11; i += 1) {
+      const res = await fetch(`${baseUrl}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      });
+      lastStatus = res.status;
+    }
+    assert.equal(lastStatus, 429);
+  });
+});
+
+describe('Admin Auth, Consent Gate, Dashboard Stats & Visitor Management', () => {
+  it('verifies bcrypt login, HTTP-only cookie, expired JWT rejection, and logout', async () => {
+    const hash = await bcrypt.hash('StrongPass#2026', 10);
+    const mockAdmin = {
+      _id: '507f1f77bcf86cd799439011',
+      username: 'owner',
+      email: 'owner@weather.app',
+      passwordHash: hash,
+      lastLogin: null,
+      async save() {
+        return this;
+      },
+    };
+
+    const origFindOne = AdminUser.findOne;
+    AdminUser.findOne = () => ({ select: async () => mockAdmin });
+
+    try {
+      const rBad = createMockRes();
+      await loginAdmin({ body: { identifier: 'owner', password: 'wrong' } }, rBad, () => {});
+      assert.equal(rBad.code, 401);
+
+      const rOk = createMockRes();
+      await loginAdmin(
+        { body: { identifier: 'owner', password: 'StrongPass#2026' } },
+        rOk,
+        () => {}
+      );
+      assert.equal(rOk.code, 200);
+      assert.equal(rOk.cookies[env.cookieName]?.o?.httpOnly, true);
+      assert.equal(rOk.body.admin.passwordHash, undefined);
+
+      const expiredTok = jwt.sign({ sub: mockAdmin._id, role: 'admin' }, env.jwtSecret, {
+        expiresIn: -5,
+      });
+      const rExp = createMockRes();
+      await requireAdminAuth(
+        { cookies: { [env.cookieName]: expiredTok }, headers: {} },
+        rExp,
+        () => {}
+      );
+      assert.equal(rExp.code, 401);
+      assert.equal(rExp.body.code, 'SESSION_EXPIRED');
+
+      const rOut = createMockRes();
+      logoutAdmin({}, rOut);
+      assert.equal(rOut.code, 200);
+      assert.ok(rOut.cleared.includes(env.cookieName));
+    } finally {
+      AdminUser.findOne = origFindOne;
+    }
+  });
+
+  it('rejects analytics events without consent and strips disallowed fields when consented', async () => {
+    const origFindOne = ConsentRecord.findOne;
+    const origUpsert = Visitor.findOneAndUpdate;
+    const origCreate = AnalyticsEvent.create;
+
+    try {
+      ConsentRecord.findOne = () => ({
+        sort: () => ({ select: () => ({ lean: async () => ({ consentStatus: 'withdrawn' }) }) }),
+      });
+      const rDenied = createMockRes();
+      await recordAnalyticsEvent({ body: { visitorId: 'v1', eventType: 'visit' } }, rDenied, () => {});
+      assert.equal(rDenied.code, 403);
+
+      ConsentRecord.findOne = () => ({
+        sort: () => ({ select: () => ({ lean: async () => ({ consentStatus: 'granted' }) }) }),
+      });
+      let savedMeta = null;
+      Visitor.findOneAndUpdate = async (_q, update) => update;
+      AnalyticsEvent.create = async (doc) => {
+        savedMeta = doc.metadata;
+        return { _id: 'e1', ...doc };
+      };
+
+      const rAllowed = createMockRes();
+      await recordAnalyticsEvent(
+        {
+          body: {
+            visitorId: 'v1',
+            eventType: 'city_search',
+            deviceInfo: { deviceCategory: 'Desktop', browser: 'Chrome' },
+            metadata: { city: 'Hyderabad', country: 'India', latitude: 17.38, password: 'bad' },
+          },
+        },
+        rAllowed,
+        () => {}
+      );
+      assert.equal(rAllowed.code, 201);
+      assert.deepEqual(savedMeta, { city: 'Hyderabad', country: 'India' });
+    } finally {
+      ConsentRecord.findOne = origFindOne;
+      Visitor.findOneAndUpdate = origUpsert;
+      AnalyticsEvent.create = origCreate;
+    }
+  });
+
+  it('computes dashboard stats, visitor filters, CSV export, deletion, and retention', async () => {
+    const filter = buildVisitorFilterQuery({
+      search: 'v-1',
+      deviceCategory: 'Mobile',
+      browser: 'Chrome',
+    });
+    assert.equal(filter.deviceCategory, 'Mobile');
+    assert.equal(filter.browser, 'Chrome');
+    assert.ok(filter.visitorId.$regex);
+
+    const origCountV = Visitor.countDocuments;
+    const origAggV = Visitor.aggregate;
+    const origFindV = Visitor.find;
+    const origDistinctV = Visitor.distinct;
+    const origDelV = Visitor.deleteMany;
+    const origCountW = WeatherSearch.countDocuments;
+    const origAggW = WeatherSearch.aggregate;
+    const origDelW = WeatherSearch.deleteMany;
+    const origDistC = ConsentRecord.distinct;
+    const origDelC = ConsentRecord.deleteMany;
+    const origDelE = AnalyticsEvent.deleteMany;
+
+    try {
+      let cIdx = 0;
+      Visitor.countDocuments = async () => [5, 2, 4, 5, 2, 2, 1][cIdx++] ?? 5;
+      WeatherSearch.countDocuments = async () => 8;
+      ConsentRecord.distinct = async () => ['v1'];
+      let aIdx = 0;
+      Visitor.aggregate = async () => [[], [], [], [], [], []][aIdx++];
+      WeatherSearch.aggregate = async () => [{ city: 'Tokyo, Japan', searches: 4 }];
+      Visitor.distinct = async () => ['Chrome'];
+      Visitor.find = () => ({
+        sort: () => ({
+          skip: () => ({
+            limit: () => ({
+              select: () => ({
+                lean: async () => [
+                  {
+                    visitorId: 'v-1',
+                    deviceCategory: 'Mobile',
+                    browser: 'Chrome',
+                    operatingSystem: 'Android',
+                    screenResolution: '390x844',
+                    locationPermissionStatus: 'granted',
+                    lastVisit: new Date(),
+                  },
+                ],
+              }),
+            }),
+          }),
+          limit: () => ({
+            select: () => ({
+              lean: async () => [
+                {
+                  visitorId: '=CMD()',
+                  deviceCategory: 'Desktop',
+                  browser: 'Chrome',
+                  operatingSystem: 'Windows',
+                  screenResolution: '1920x1080',
+                  locationPermissionStatus: 'denied',
+                  firstVisit: new Date(),
+                  lastVisit: new Date(),
+                },
+              ],
+            }),
+          }),
+        }),
+      });
+
+      const rStats = createMockRes();
+      await getAdminDashboardStats({ query: { range: '30d' } }, rStats, () => {});
+      assert.equal(rStats.code, 200);
+      assert.equal(rStats.body.summary.totalVisitors, 5);
+      assert.equal(rStats.body.summary.totalWeatherSearches, 8);
+
+      const rList = createMockRes();
+      await listVisitors({ query: { page: '1', limit: '10' } }, rList, () => {});
+      assert.equal(rList.code, 200);
+      assert.equal(rList.body.visitors.length, 1);
+
+      const rCsv = createMockRes();
+      await exportVisitorsCsv({ query: {} }, rCsv, () => {});
+      assert.equal(rCsv.code, 200);
+      assert.ok(rCsv.body.includes("'=CMD()"));
+
+      Visitor.deleteMany = async () => ({ deletedCount: 1 });
+      AnalyticsEvent.deleteMany = async () => ({ deletedCount: 3 });
+      ConsentRecord.deleteMany = async () => ({ deletedCount: 1 });
+      WeatherSearch.deleteMany = async () => ({ deletedCount: 2 });
+
+      const rDel = createMockRes();
+      await removeVisitorRecord({ params: { visitorId: 'v-1' } }, rDel, () => {});
+      assert.equal(rDel.code, 200);
+      assert.equal(rDel.body.deleted.visitors, 1);
+
+      const rRet = createMockRes();
+      await runRetentionCleanup({ body: { retentionDays: 90 } }, rRet, () => {});
+      assert.equal(rRet.code, 200);
+      assert.equal(rRet.body.retentionDays, 90);
+    } finally {
+      Visitor.countDocuments = origCountV;
+      Visitor.aggregate = origAggV;
+      Visitor.find = origFindV;
+      Visitor.distinct = origDistinctV;
+      Visitor.deleteMany = origDelV;
+      WeatherSearch.countDocuments = origCountW;
+      WeatherSearch.aggregate = origAggW;
+      WeatherSearch.deleteMany = origDelW;
+      ConsentRecord.distinct = origDistC;
+      ConsentRecord.deleteMany = origDelC;
+      AnalyticsEvent.deleteMany = origDelE;
+    }
+  });
+});
