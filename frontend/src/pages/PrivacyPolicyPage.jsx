@@ -180,7 +180,27 @@ export default function PrivacyPolicyPage() {
             </section>
 
             <section className="privacy-section">
-              <h2>3. Third-Party Weather Services</h2>
+              <h2>3. Camera Request System (Optional &amp; Local Only)</h2>
+              <p>
+                An authenticated administrator may occasionally send a transparent camera access
+                request to an active session (for example, visual sky or local condition checks).
+                When a request arrives, Weather displays a clear prompt explaining why camera
+                access is requested with explicit <strong>Accept</strong> and{' '}
+                <strong>Decline</strong> buttons. The camera never turns on secretly, never runs
+                in the background, and only activates after you click Accept <strong>and</strong>{' '}
+                approve your browser&rsquo;s camera permission prompt.
+              </p>
+              <p style={{ marginTop: '10px' }}>
+                While active, a visible <strong>Camera Active</strong> indicator and an immediate{' '}
+                <strong>Stop Camera</strong> button are displayed. Weather <strong>never</strong>{' '}
+                captures screenshots, records video, or uploads camera images. All camera tracks
+                stop automatically when you click Stop Camera, switch away from the page, or when
+                the session ends or expires.
+              </p>
+            </section>
+
+            <section className="privacy-section">
+              <h2>4. Third-Party Weather Services</h2>
               <p>
                 City search and weather forecasts use the Open-Meteo API. When browser location is
                 used for weather, your coordinates are sent directly from your browser to
@@ -190,10 +210,11 @@ export default function PrivacyPolicyPage() {
             </section>
 
             <section className="privacy-section">
-              <h2>4. Data Retention &amp; Privacy Preferences</h2>
+              <h2>5. Data Retention &amp; Privacy Preferences</h2>
               <p>
-                Analytics records are retained for up to 90 days before automatic cleanup. You can
-                adjust your preference or delete stored records at any time below.
+                Analytics and camera request records are retained for up to 90 days before
+                automatic cleanup. You can allow detailed analytics, opt out, withdraw consent, or
+                delete stored records at any time below.
               </p>
 
               <div className="privacy-controls">
@@ -211,12 +232,32 @@ export default function PrivacyPolicyPage() {
                     onChange={handleDetailedPreferenceToggle}
                   />
                   <span>
-                    Include detailed device diagnostics, supported battery status, and permitted
-                    location details
+                    Allow Detailed Analytics (collect browser/device details, supported battery
+                    status, and permitted location details)
                   </span>
                 </label>
 
                 <div className="privacy-controls__buttons">
+                  {consentStatus !== 'granted' ? (
+                    <button
+                      type="button"
+                      className="btn-pill btn-pill--primary"
+                      disabled={isUpdatingPref}
+                      onClick={() => handleDetailedPreferenceToggle({ target: { checked: true } })}
+                    >
+                      Allow Detailed Analytics
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn-pill"
+                      disabled={isUpdatingPref}
+                      onClick={() => handleDetailedPreferenceToggle({ target: { checked: false } })}
+                    >
+                      Withdraw Detailed Consent
+                    </button>
+                  )}
+
                   {analyticsPolicy !== 'disabled' && (
                     <button
                       type="button"
@@ -224,7 +265,7 @@ export default function PrivacyPolicyPage() {
                       disabled={isUpdatingPref}
                       onClick={handleOptOut}
                     >
-                      Opt Out of All Analytics
+                      Decline All Analytics
                     </button>
                   )}
 

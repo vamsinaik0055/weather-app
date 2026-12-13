@@ -6,6 +6,7 @@ import visitorRoutes from './visitorRoutes.js';
 import analyticsRoutes from './analyticsRoutes.js';
 import searchRoutes from './searchRoutes.js';
 import consentRoutes from './consentRoutes.js';
+import cameraRoutes from './cameraRoutes.js';
 
 const router = Router();
 
@@ -16,5 +17,6 @@ router.use('/visitors', visitorRoutes);
 router.use('/analytics', analyticsRoutes);
 router.use('/weather-searches', searchRoutes);
 router.use('/consent', consentRoutes);
+router.use('/camera-requests', cameraRoutes);
 
 export default router;

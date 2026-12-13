@@ -98,3 +98,24 @@ export async function downloadVisitorsCsv(filters = {}) {
   anchor.remove();
   window.URL.revokeObjectURL(url);
 }
+
+export function fetchCameraRequests({ status = 'All', visitorId = '', limit = 30 } = {}) {
+  const params = new URLSearchParams({ limit: String(limit) });
+  if (status && status !== 'All') params.set('status', status);
+  if (visitorId) params.set('visitorId', visitorId);
+  return requestAdminJson(`/camera-requests?${params.toString()}`);
+}
+
+export function createCameraRequest({ visitorId, reason, expiresInMinutes = 5 }) {
+  return requestAdminJson('/camera-requests', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ visitorId, reason, expiresInMinutes }),
+  });
+}
+
+export function stopCameraRequest(requestId) {
+  return requestAdminJson(`/camera-requests/${encodeURIComponent(requestId)}/stop`, {
+    method: 'POST',
+  });
+}

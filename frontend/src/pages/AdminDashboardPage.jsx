@@ -14,6 +14,7 @@ import {
 import AdminSidebar from '../components/admin/AdminSidebar';
 import DashboardCharts from '../components/admin/DashboardCharts';
 import VisitorManagementSection from '../components/admin/VisitorManagementSection';
+import CameraRequestsSection from '../components/admin/CameraRequestsSection';
 import { useTheme } from '../hooks/useTheme';
 import { useDocumentMeta } from '../hooks/useDocumentMeta';
 import { logoutAdmin } from '../services/authApi';
@@ -193,6 +194,11 @@ export default function AdminDashboardPage({ admin }) {
               <VisitorManagementSection
                 onAuthExpired={() => navigate('/admin/login', { replace: true })}
                 onDataChanged={loadStats}
+              />
+
+              {/* Private Camera Requests Section */}
+              <CameraRequestsSection
+                onAuthExpired={() => navigate('/admin/login', { replace: true })}
               />
             </>
           )}

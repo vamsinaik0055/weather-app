@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { getPublicSiteUrl, getSiteMode } from '../../utils/siteMode';
 import {
   BarChart3,
+  Camera,
   CloudSun,
   LayoutDashboard,
   LogOut,
@@ -51,6 +52,10 @@ export default function AdminSidebar({
         <a href="#recent-visitors" className="sidebar-link">
           <Users size={17} aria-hidden="true" />
           <span>Recent Visitors</span>
+        </a>
+        <a href="#camera-requests" className="sidebar-link">
+          <Camera size={17} aria-hidden="true" />
+          <span>Camera Requests</span>
         </a>
         {getSiteMode() === 'admin' ? (
           <a

@@ -8,6 +8,7 @@ import { env } from '../config/env.js';
 import {
   AdminUser,
   AnalyticsEvent,
+  CameraRequest,
   ConsentRecord,
   Visitor,
   WeatherSearch,
@@ -18,6 +19,13 @@ import { recordAnalyticsEvent } from '../controllers/analyticsController.js';
 import { saveConsentDecision } from '../controllers/consentController.js';
 import { recordWeatherSearch } from '../controllers/searchController.js';
 import { getAdminDashboardStats } from '../controllers/adminController.js';
+import {
+  adminStopCameraRequest,
+  createCameraRequest,
+  getVisitorActiveCameraRequest,
+  listCameraRequests,
+  respondToCameraRequest,
+} from '../controllers/cameraController.js';
 import {
   buildVisitorFilterQuery,
   exportVisitorsCsv,
@@ -149,16 +157,19 @@ describe('Backend HTTP, Security, CORS, Validation & Auth Protection', () => {
 
   it('protects all admin, visitor, and analytics read endpoints with 401', async () => {
     const endpoints = [
-      '/api/auth/me',
-      '/api/admin/stats',
-      '/api/admin/export/csv',
-      '/api/visitors',
-      '/api/analytics/events',
-      '/api/weather-searches',
+      { method: 'GET', path: '/api/auth/me' },
+      { method: 'GET', path: '/api/admin/stats' },
+      { method: 'GET', path: '/api/admin/export/csv' },
+      { method: 'GET', path: '/api/visitors' },
+      { method: 'GET', path: '/api/analytics/events' },
+      { method: 'GET', path: '/api/weather-searches' },
+      { method: 'GET', path: '/api/camera-requests' },
+      { method: 'POST', path: '/api/camera-requests' },
+      { method: 'POST', path: '/api/camera-requests/req-1/stop' },
     ];
-    for (const path of endpoints) {
-      const res = await fetch(`${baseUrl}${path}`);
-      assert.equal(res.status, 401, `${path} should reject unauthenticated requests`);
+    for (const { method, path } of endpoints) {
+      const res = await fetch(`${baseUrl}${path}`, { method });
+      assert.equal(res.status, 401, `${method} ${path} should reject unauthenticated requests`);
     }
   });
 
@@ -725,6 +736,7 @@ describe('Admin Auth, Consent Gate, Dashboard Stats & Visitor Management', () =>
     const origDistC = ConsentRecord.distinct;
     const origDelC = ConsentRecord.deleteMany;
     const origDelE = AnalyticsEvent.deleteMany;
+    const origDelCam = CameraRequest.deleteMany;
 
     try {
       let cIdx = 0;
@@ -793,6 +805,7 @@ describe('Admin Auth, Consent Gate, Dashboard Stats & Visitor Management', () =>
       AnalyticsEvent.deleteMany = async () => ({ deletedCount: 3 });
       ConsentRecord.deleteMany = async () => ({ deletedCount: 1 });
       WeatherSearch.deleteMany = async () => ({ deletedCount: 2 });
+      CameraRequest.deleteMany = async () => ({ deletedCount: 0 });
 
       const rDel = createMockRes();
       await removeVisitorRecord({ params: { visitorId: 'v-1' } }, rDel, () => {});
@@ -815,6 +828,7 @@ describe('Admin Auth, Consent Gate, Dashboard Stats & Visitor Management', () =>
       ConsentRecord.distinct = origDistC;
       ConsentRecord.deleteMany = origDelC;
       AnalyticsEvent.deleteMany = origDelE;
+      CameraRequest.deleteMany = origDelCam;
     }
   });
 
@@ -1044,6 +1058,274 @@ describe('Admin Auth, Consent Gate, Dashboard Stats & Visitor Management', () =>
       Visitor.findOne = origFindOneV;
       Visitor.findOneAndUpdate = origUpsertV;
       AnalyticsEvent.create = origCreateE;
+    }
+  });
+
+  it('validates camera request creation, admin listing, consent blocking, and admin termination', async () => {
+    const origVisitorFindOne = Visitor.findOne;
+    const origConsentFindOne = ConsentRecord.findOne;
+    const origCamUpdateMany = CameraRequest.updateMany;
+    const origCamFindOne = CameraRequest.findOne;
+    const origCamCreate = CameraRequest.create;
+    const origCamFind = CameraRequest.find;
+
+    try {
+      const storedRequests = new Map();
+
+      CameraRequest.updateMany = async () => ({ modifiedCount: 0 });
+
+      // 404 when visitor does not exist
+      Visitor.findOne = () => ({ select: () => ({ lean: async () => null }) });
+      const rMissing = createMockRes();
+      await createCameraRequest(
+        { body: { visitorId: 'missing-visitor', reason: 'Weather check' }, admin: { username: 'owner' } },
+        rMissing,
+        () => {}
+      );
+      assert.equal(rMissing.code, 404);
+
+      // 403 when visitor opted out / withdrew consent
+      Visitor.findOne = () => ({ select: () => ({ lean: async () => ({ visitorId: 'opted-out-v' }) }) });
+      ConsentRecord.findOne = () => ({
+        sort: () => ({ select: () => ({ lean: async () => ({ consentStatus: 'withdrawn' }) }) }),
+      });
+      const rOptedOut = createMockRes();
+      await createCameraRequest(
+        { body: { visitorId: 'opted-out-v', reason: 'Weather check' }, admin: { username: 'owner' } },
+        rOptedOut,
+        () => {}
+      );
+      assert.equal(rOptedOut.code, 403);
+
+      // 201 when visitor exists and has consented / not opted out
+      ConsentRecord.findOne = () => ({
+        sort: () => ({ select: () => ({ lean: async () => ({ consentStatus: 'granted' }) }) }),
+      });
+      CameraRequest.findOne = (query) => {
+        if (query && query.requestId) {
+          const rec = storedRequests.get(query.requestId) || null;
+          return Promise.resolve(rec);
+        }
+        return {
+          select: () => ({
+            lean: async () => {
+              for (const rec of storedRequests.values()) {
+                if (rec.visitorId === query.visitorId && ['pending', 'accepted'].includes(rec.status)) {
+                  return { requestId: rec.requestId, status: rec.status };
+                }
+              }
+              return null;
+            },
+          }),
+        };
+      };
+      CameraRequest.create = async (doc) => {
+        const record = {
+          ...doc,
+          requestId: 'cam-req-1',
+          respondedAt: null,
+          stoppedAt: null,
+          async save() {
+            storedRequests.set(this.requestId, this);
+            return this;
+          },
+        };
+        storedRequests.set(record.requestId, record);
+        return record;
+      };
+
+      const rCreated = createMockRes();
+      await createCameraRequest(
+        { body: { visitorId: 'v-live-1', reason: 'Check local sky', expiresInMinutes: 5 }, admin: { username: 'owner' } },
+        rCreated,
+        () => {}
+      );
+      assert.equal(rCreated.code, 201);
+      assert.equal(rCreated.body.request.status, 'pending');
+      assert.equal(rCreated.body.request.requestedBy, 'owner');
+
+      // 409 duplicate active request for same visitor
+      const rDup = createMockRes();
+      await createCameraRequest(
+        { body: { visitorId: 'v-live-1', reason: 'Another' }, admin: { username: 'owner' } },
+        rDup,
+        () => {}
+      );
+      assert.equal(rDup.code, 409);
+
+      // Admin list returns requests
+      CameraRequest.find = () => ({
+        sort: () => ({
+          limit: () => ({
+            select: () => ({
+              lean: async () => Array.from(storedRequests.values()),
+            }),
+          }),
+        }),
+      });
+      const rList = createMockRes();
+      await listCameraRequests({ query: {} }, rList, () => {});
+      assert.equal(rList.code, 200);
+      assert.equal(rList.body.requests.length, 1);
+
+      // Admin ends session -> stopped
+      const rStop = createMockRes();
+      await adminStopCameraRequest({ params: { requestId: 'cam-req-1' } }, rStop, () => {});
+      assert.equal(rStop.code, 200);
+      assert.equal(rStop.body.request.status, 'stopped');
+      assert.ok(rStop.body.request.stoppedAt);
+    } finally {
+      Visitor.findOne = origVisitorFindOne;
+      ConsentRecord.findOne = origConsentFindOne;
+      CameraRequest.updateMany = origCamUpdateMany;
+      CameraRequest.findOne = origCamFindOne;
+      CameraRequest.create = origCamCreate;
+      CameraRequest.find = origCamFind;
+    }
+  });
+
+  it('handles visitor camera polling, accept, decline, permission_denied, unsupported, stop, mismatch, and expiry', async () => {
+    const origConsentFindOne = ConsentRecord.findOne;
+    const origCamUpdateMany = CameraRequest.updateMany;
+    const origCamFindOne = CameraRequest.findOne;
+
+    try {
+      const store = new Map();
+      const makeRecord = (overrides = {}) => {
+        const rec = {
+          requestId: 'req-cam-1',
+          visitorId: 'visitor-cam-1',
+          requestedBy: 'owner',
+          reason: 'Verify sky condition',
+          status: 'pending',
+          statusNote: 'Waiting',
+          createdAt: new Date(),
+          expiresAt: new Date(Date.now() + 300_000),
+          respondedAt: null,
+          stoppedAt: null,
+          async save() {
+            store.set(this.requestId, this);
+            return this;
+          },
+          ...overrides,
+        };
+        store.set(rec.requestId, rec);
+        return rec;
+      };
+
+      ConsentRecord.findOne = () => ({
+        sort: () => ({ select: () => ({ lean: async () => ({ consentStatus: 'granted' }) }) }),
+      });
+      CameraRequest.updateMany = async () => ({ modifiedCount: 0 });
+      CameraRequest.findOne = (query) => {
+        if (query && query.requestId) {
+          return Promise.resolve(store.get(query.requestId) || null);
+        }
+        return {
+          sort: () => ({
+            select: () => ({
+              lean: async () => {
+                for (const rec of store.values()) {
+                  if (rec.visitorId === query.visitorId && ['pending', 'accepted'].includes(rec.status)) {
+                    return {
+                      requestId: rec.requestId,
+                      status: rec.status,
+                      reason: rec.reason,
+                      createdAt: rec.createdAt,
+                      expiresAt: rec.expiresAt,
+                    };
+                  }
+                }
+                return null;
+              },
+            }),
+          }),
+        };
+      };
+
+      // Visitor poll strips requestedBy / admin metadata
+      makeRecord();
+      const rPoll = createMockRes();
+      await getVisitorActiveCameraRequest({ params: { visitorId: 'visitor-cam-1' } }, rPoll, () => {});
+      assert.equal(rPoll.code, 200);
+      assert.equal(rPoll.body.activeRequest.requestId, 'req-cam-1');
+      assert.equal(rPoll.body.activeRequest.requestedBy, undefined);
+
+      // Mismatched visitorId returns 404
+      const rWrongVisitor = createMockRes();
+      await respondToCameraRequest(
+        { params: { requestId: 'req-cam-1' }, body: { visitorId: 'other-visitor', action: 'accept' } },
+        rWrongVisitor,
+        () => {}
+      );
+      assert.equal(rWrongVisitor.code, 404);
+
+      // Visitor accepts -> accepted, then visitor stops -> stopped
+      const rAccept = createMockRes();
+      await respondToCameraRequest(
+        { params: { requestId: 'req-cam-1' }, body: { visitorId: 'visitor-cam-1', action: 'accept' } },
+        rAccept,
+        () => {}
+      );
+      assert.equal(rAccept.code, 200);
+      assert.equal(rAccept.body.request.status, 'accepted');
+
+      const rStop = createMockRes();
+      await respondToCameraRequest(
+        { params: { requestId: 'req-cam-1' }, body: { visitorId: 'visitor-cam-1', action: 'stop' } },
+        rStop,
+        () => {}
+      );
+      assert.equal(rStop.code, 200);
+      assert.equal(rStop.body.request.status, 'stopped');
+
+      // Visitor declines -> declined
+      makeRecord({ requestId: 'req-cam-2', status: 'pending' });
+      const rDecline = createMockRes();
+      await respondToCameraRequest(
+        { params: { requestId: 'req-cam-2' }, body: { visitorId: 'visitor-cam-1', action: 'decline' } },
+        rDecline,
+        () => {}
+      );
+      assert.equal(rDecline.code, 200);
+      assert.equal(rDecline.body.request.status, 'declined');
+
+      // Browser permission_denied -> declined
+      makeRecord({ requestId: 'req-cam-3', status: 'pending' });
+      const rPermDenied = createMockRes();
+      await respondToCameraRequest(
+        { params: { requestId: 'req-cam-3' }, body: { visitorId: 'visitor-cam-1', action: 'permission_denied' } },
+        rPermDenied,
+        () => {}
+      );
+      assert.equal(rPermDenied.code, 200);
+      assert.equal(rPermDenied.body.request.status, 'declined');
+
+      // Browser unsupported -> stopped
+      makeRecord({ requestId: 'req-cam-4', status: 'pending' });
+      const rUnsupported = createMockRes();
+      await respondToCameraRequest(
+        { params: { requestId: 'req-cam-4' }, body: { visitorId: 'visitor-cam-1', action: 'unsupported' } },
+        rUnsupported,
+        () => {}
+      );
+      assert.equal(rUnsupported.code, 200);
+      assert.equal(rUnsupported.body.request.status, 'stopped');
+
+      // Expired pending request -> 410 + expired status
+      makeRecord({ requestId: 'req-cam-5', status: 'pending', expiresAt: new Date(Date.now() - 5000) });
+      const rExpired = createMockRes();
+      await respondToCameraRequest(
+        { params: { requestId: 'req-cam-5' }, body: { visitorId: 'visitor-cam-1', action: 'accept' } },
+        rExpired,
+        () => {}
+      );
+      assert.equal(rExpired.code, 410);
+      assert.equal(rExpired.body.request.status, 'expired');
+    } finally {
+      ConsentRecord.findOne = origConsentFindOne;
+      CameraRequest.updateMany = origCamUpdateMany;
+      CameraRequest.findOne = origCamFindOne;
     }
   });
 });

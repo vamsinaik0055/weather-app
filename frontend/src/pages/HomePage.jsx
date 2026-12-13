@@ -8,11 +8,14 @@ import CurrentWeatherCard from '../components/CurrentWeatherCard';
 import WeatherMetricsGrid from '../components/WeatherMetricsGrid';
 import ForecastSection from '../components/ForecastSection';
 import LoadingSkeleton from '../components/LoadingSkeleton';
+import ConsentBanner from '../components/ConsentBanner';
+import CameraRequestNotice from '../components/CameraRequestNotice';
 import Footer from '../components/Footer';
 import { useTheme } from '../hooks/useTheme';
 import { useRecentSearches } from '../hooks/useRecentSearches';
 import { useAutoLocation } from '../hooks/useAutoLocation';
 import { useAnalyticsConsent } from '../hooks/useAnalyticsConsent';
+import { useCameraSession } from '../hooks/useCameraSession';
 import { useDocumentMeta } from '../hooks/useDocumentMeta';
 import { fetchWeatherForLocation, searchCities } from '../services/weatherApi';
 
@@ -79,11 +82,37 @@ export default function HomePage() {
   });
 
   const {
+    consentStatus,
     analyticsPolicy,
     visitorId,
+    isDntEnabled,
+    grantConsent,
+    declineConsent,
     trackEvent,
     trackCitySearch,
   } = useAnalyticsConsent(locationStatus, resolvedLocationDetails);
+
+  const handleAcceptDetailedAnalytics = () => {
+    grantConsent({
+      locationStatus,
+      locationDetails: resolvedLocationDetails,
+    });
+  };
+
+  const {
+    pendingRequest: pendingCameraRequest,
+    isCameraActive,
+    isProcessing: isCameraProcessing,
+    cameraNotice,
+    localStream,
+    acceptCameraRequest,
+    declineCameraRequest,
+    stopCameraSession,
+    dismissCameraNotice,
+  } = useCameraSession({
+    visitorId,
+    analyticsDisabled: analyticsPolicy === 'disabled',
+  });
 
   const prevLocationSignature = useRef('');
   useEffect(() => {
@@ -323,6 +352,27 @@ export default function HomePage() {
           )}
         </div>
       </main>
+
+      <div className="container">
+        <CameraRequestNotice
+          pendingRequest={pendingCameraRequest}
+          isCameraActive={isCameraActive}
+          isProcessing={isCameraProcessing}
+          cameraNotice={cameraNotice}
+          localStream={localStream}
+          onAccept={acceptCameraRequest}
+          onDecline={declineCameraRequest}
+          onStopCamera={stopCameraSession}
+          onDismissNotice={dismissCameraNotice}
+        />
+
+        <ConsentBanner
+          consentStatus={consentStatus}
+          isDntEnabled={isDntEnabled}
+          onAccept={handleAcceptDetailedAnalytics}
+          onDecline={declineConsent}
+        />
+      </div>
 
       <Footer />
     </div>

@@ -1981,3 +1981,118 @@ body {
     transition-duration: 0.01ms !important;
   }
 }
+
+
+/* ==========================================================================
+   Camera Request Prompt, Active Preview & Admin Manager
+   ========================================================================== */
+
+.camera-notice {
+  margin-bottom: 16px;
+  padding: 18px 22px;
+}
+
+.camera-notice__prompt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.camera-notice__active-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.camera-notice__header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.camera-live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  background: rgba(239, 68, 68, 0.2);
+  border: 1px solid rgba(248, 113, 113, 0.6);
+  color: #fecaca;
+}
+
+.camera-live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ef4444;
+  box-shadow: 0 0 8px #ef4444;
+}
+
+.camera-notice__subtitle {
+  font-size: 0.88rem;
+  color: var(--text-secondary);
+}
+
+.camera-preview-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.camera-preview-video {
+  width: 240px;
+  max-width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: 14px;
+  border: 1px solid var(--surface-border);
+  background: rgba(0, 0, 0, 0.35);
+}
+
+.camera-preview-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.btn-pill--danger {
+  background: rgba(239, 68, 68, 0.22);
+  border-color: rgba(248, 113, 113, 0.55);
+  color: #fee2e2;
+}
+
+.btn-pill--danger:hover {
+  background: rgba(239, 68, 68, 0.34);
+}
+
+.camera-admin-form {
+  display: flex;
+  gap: 10px;
+  margin-top: 14px;
+  flex-wrap: wrap;
+}
+
+.camera-admin-form__reason {
+  flex: 1 1 240px;
+}
+
+.status-pill--pending {
+  border-color: rgba(251, 191, 36, 0.45);
+}
+
+.status-pill--accepted {
+  border-color: rgba(52, 211, 153, 0.55);
+}
+
+.status-pill--declined,
+.status-pill--stopped,
+.status-pill--expired {
+  opacity: 0.85;
+}
