@@ -79,12 +79,17 @@ export default function HomePage() {
   });
 
   const {
+    analyticsPolicy,
+    visitorId,
     trackEvent,
     trackCitySearch,
   } = useAnalyticsConsent(locationStatus, resolvedLocationDetails);
 
   const prevLocationSignature = useRef('');
   useEffect(() => {
+    if (analyticsPolicy === 'disabled') {
+      return;
+    }
     if (!['granted', 'denied', 'unavailable', 'timeout', 'unsupported'].includes(locationStatus)) {
       return;
     }
@@ -92,7 +97,10 @@ export default function HomePage() {
     const hasCoords =
       locationStatus === 'granted' &&
       Boolean(resolvedLocationDetails && typeof resolvedLocationDetails.latitude === 'number');
-    const signature = `${locationStatus}:${hasCoords ? 'with_coords' : 'no_coords'}`;
+    const coordToken = hasCoords
+      ? `${resolvedLocationDetails.latitude.toFixed(5)},${resolvedLocationDetails.longitude.toFixed(5)}`
+      : 'no_coords';
+    const signature = `${visitorId || 'anon'}|${analyticsPolicy}|${locationStatus}|${coordToken}`;
 
     if (prevLocationSignature.current === signature) {
       return;
@@ -100,7 +108,7 @@ export default function HomePage() {
     prevLocationSignature.current = signature;
 
     // Avoid firing duplicate identical permission events across remounts/StrictMode in the same session,
-    // while still recording any genuine status change (e.g. denied -> granted) or newly resolved coordinates.
+    // while still recording any consent transition (anonymous -> consented), permission change, or moved coordinates.
     try {
       const storageKey = 'weather_last_loc_perm_sig';
       if (window.sessionStorage.getItem(storageKey) === signature) {
@@ -120,7 +128,7 @@ export default function HomePage() {
           }
         : { permissionStatus: locationStatus };
     trackEvent('location_permission', meta, locationStatus, resolvedLocationDetails);
-  }, [locationStatus, resolvedLocationDetails, trackEvent]);
+  }, [analyticsPolicy, visitorId, locationStatus, resolvedLocationDetails, trackEvent]);
 
   const handleEnableLocationClick = () => {
     setShowLocationBanner(true);

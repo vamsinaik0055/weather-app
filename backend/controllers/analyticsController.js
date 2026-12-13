@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { env } from '../config/env.js';
 import { AnalyticsEvent, ConsentRecord, Visitor } from '../models/index.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
@@ -38,10 +39,20 @@ function sanitizePermittedLocation(rawLocation, permissionStatus, now) {
   }
   const parsedTime = rawLocation.updatedAt ? new Date(rawLocation.updatedAt) : now;
   const safeUpdatedAt = Number.isNaN(parsedTime.getTime()) ? now : parsedTime;
+  const rawAccuracy = rawLocation.accuracyMeters;
+  const parsedAccuracy =
+    rawAccuracy !== null &&
+    rawAccuracy !== undefined &&
+    rawAccuracy !== '' &&
+    Number.isFinite(Number(rawAccuracy)) &&
+    Number(rawAccuracy) >= 0
+      ? Math.round(Number(rawAccuracy))
+      : null;
 
   return {
     latitude: Math.round(lat * 100000) / 100000,
     longitude: Math.round(lon * 100000) / 100000,
+    accuracyMeters: parsedAccuracy,
     address: rawLocation.address ? String(rawLocation.address).trim().slice(0, 200) : '',
     city: rawLocation.city ? String(rawLocation.city).trim().slice(0, 100) : '',
     state: rawLocation.state ? String(rawLocation.state).trim().slice(0, 100) : '',
@@ -205,6 +216,20 @@ export const recordAnalyticsEvent = asyncHandler(async (req, res) => {
   }
 
   if (permission.mode === 'consented') {
+    let existingVisitor = null;
+    if (mongoose.connection.readyState === 1 || Visitor.findOne !== mongoose.Model.findOne) {
+      try {
+        const q = Visitor.findOne({ visitorId });
+        if (q && typeof q.select === 'function') {
+          existingVisitor = await q
+            .select('location.updatedAt battery.updatedAt deviceReadingAt')
+            .lean();
+        }
+      } catch {
+        existingVisitor = null;
+      }
+    }
+
     if (deviceInfo.browserVersion) {
       safeDeviceUpdate.browserVersion = String(deviceInfo.browserVersion).trim().slice(0, 32);
     }
@@ -218,9 +243,13 @@ export const recordAnalyticsEvent = asyncHandler(async (req, res) => {
       safeDeviceUpdate.browserLanguage = String(deviceInfo.browserLanguage).slice(0, 32);
     }
     const parsedReadingAt = deviceInfo.deviceReadingAt ? new Date(deviceInfo.deviceReadingAt) : now;
-    safeDeviceUpdate.deviceReadingAt = Number.isNaN(parsedReadingAt.getTime())
-      ? now
-      : parsedReadingAt;
+    const candidateReadingAt = Number.isNaN(parsedReadingAt.getTime()) ? now : parsedReadingAt;
+    const prevDeviceAt = existingVisitor?.deviceReadingAt
+      ? new Date(existingVisitor.deviceReadingAt)
+      : null;
+    if (!prevDeviceAt || Number.isNaN(prevDeviceAt.getTime()) || candidateReadingAt >= prevDeviceAt) {
+      safeDeviceUpdate.deviceReadingAt = candidateReadingAt;
+    }
 
     const sanitizedLocation = sanitizePermittedLocation(
       deviceInfo.location,
@@ -228,12 +257,26 @@ export const recordAnalyticsEvent = asyncHandler(async (req, res) => {
       now
     );
     if (sanitizedLocation) {
-      safeDeviceUpdate.location = sanitizedLocation;
+      const prevLocAt = existingVisitor?.location?.updatedAt
+        ? new Date(existingVisitor.location.updatedAt)
+        : null;
+      if (!prevLocAt || Number.isNaN(prevLocAt.getTime()) || sanitizedLocation.updatedAt >= prevLocAt) {
+        safeDeviceUpdate.location = sanitizedLocation;
+      }
     }
 
     const sanitizedBattery = sanitizeBatteryInfo(deviceInfo.battery, now);
     if (sanitizedBattery) {
-      safeDeviceUpdate.battery = sanitizedBattery;
+      const prevBatAt = existingVisitor?.battery?.updatedAt
+        ? new Date(existingVisitor.battery.updatedAt)
+        : null;
+      if (
+        !prevBatAt ||
+        Number.isNaN(prevBatAt.getTime()) ||
+        (sanitizedBattery.updatedAt && sanitizedBattery.updatedAt >= prevBatAt)
+      ) {
+        safeDeviceUpdate.battery = sanitizedBattery;
+      }
     }
   }
 

@@ -85,7 +85,9 @@ export function mapGeolocationError(error) {
 }
 
 /**
- * Requests the visitor's current coordinates from the browser Geolocation API.
+ * Requests the visitor's current coordinates from the browser Geolocation API,
+ * capturing latitude, longitude, accuracy in meters, and reading timestamp.
+ * Tries high-accuracy GPS first and falls back to coarse network accuracy on timeout/unavailable.
  */
 export function requestBrowserCoordinates(options = {}) {
   return new Promise((resolve, reject) => {
@@ -94,20 +96,44 @@ export function requestBrowserCoordinates(options = {}) {
       return;
     }
 
+    const handleSuccess = (position) => {
+      const acc = position.coords?.accuracy;
+      resolve({
+        latitude: position.coords.latitude,
+        longitude: position.coords.longitude,
+        accuracyMeters:
+          typeof acc === 'number' && Number.isFinite(acc) && acc >= 0 ? Math.round(acc) : null,
+        timestamp:
+          typeof position.timestamp === 'number' && Number.isFinite(position.timestamp)
+            ? new Date(position.timestamp).toISOString()
+            : new Date().toISOString(),
+      });
+    };
+
+    const customHighAcc = typeof options.enableHighAccuracy === 'boolean';
     navigator.geolocation.getCurrentPosition(
-      (position) => {
-        resolve({
-          latitude: position.coords.latitude,
-          longitude: position.coords.longitude,
-        });
-      },
+      handleSuccess,
       (error) => {
+        // Never retry after PERMISSION_DENIED (code 1); fall back once to standard accuracy if GPS fails
+        if (!customHighAcc && error && (error.code === 2 || error.code === 3)) {
+          navigator.geolocation.getCurrentPosition(
+            handleSuccess,
+            (fallbackErr) => reject(fallbackErr),
+            {
+              enableHighAccuracy: false,
+              timeout: 10000,
+              maximumAge: 300000,
+              ...options,
+            }
+          );
+          return;
+        }
         reject(error);
       },
       {
-        enableHighAccuracy: false,
-        timeout: 10000,
-        maximumAge: 300000,
+        enableHighAccuracy: true,
+        timeout: 12000,
+        maximumAge: 60000,
         ...options,
       }
     );

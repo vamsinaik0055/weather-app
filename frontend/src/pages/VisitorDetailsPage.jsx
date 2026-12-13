@@ -32,8 +32,8 @@ function formatLocationStatusText(status) {
   const map = {
     granted: 'Granted',
     denied: 'Permission denied',
-    unavailable: 'Unavailable',
-    timeout: 'Unavailable',
+    unavailable: 'Location unavailable',
+    timeout: 'Location unavailable',
     unsupported: 'Not supported by browser',
     prompt: 'Not yet granted (Prompt)',
     unknown: 'Not collected',
@@ -208,10 +208,10 @@ export default function VisitorDetailsPage({ admin }) {
         ? 'Not supported by browser'
         : visitor?.locationPermissionStatus === 'unavailable' ||
             visitor?.locationPermissionStatus === 'timeout'
-          ? 'Unavailable'
+          ? 'Location unavailable'
           : !hasConsent
             ? 'Not collected (Consent required)'
-            : 'Unavailable';
+            : 'Location unavailable';
 
   return (
     <div className="app-shell">
@@ -361,6 +361,16 @@ export default function VisitorDetailsPage({ admin }) {
                     <span className="detail-item__label">Longitude</span>
                     <span className="detail-item__value mono-cell">
                       {hasCoordinates ? visitor.location.longitude : locFallback}
+                    </span>
+                  </div>
+                  <div className="detail-item">
+                    <span className="detail-item__label">Location Accuracy</span>
+                    <span className="detail-item__value">
+                      {hasCoordinates
+                        ? typeof visitor.location.accuracyMeters === 'number'
+                          ? `${visitor.location.accuracyMeters} m`
+                          : 'Unavailable'
+                        : locFallback}
                     </span>
                   </div>
                   <div className="detail-item">

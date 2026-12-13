@@ -42,11 +42,12 @@ export function useAutoLocation({ onLocationResolved }) {
 
     try {
       const coords = await requestBrowserCoordinates();
-      const readingAt = new Date().toISOString();
+      const readingAt = coords.timestamp || new Date().toISOString();
       const place = await reverseGeocodeCoords(coords.latitude, coords.longitude);
       setResolvedLocationDetails({
         latitude: coords.latitude,
         longitude: coords.longitude,
+        accuracyMeters: coords.accuracyMeters ?? null,
         address: place.address || '',
         city: place.name || '',
         state: place.admin1 || '',

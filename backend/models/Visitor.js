@@ -67,6 +67,7 @@ const visitorSchema = new mongoose.Schema(
     location: {
       latitude: { type: Number, min: -90, max: 90, default: null },
       longitude: { type: Number, min: -180, max: 180, default: null },
+      accuracyMeters: { type: Number, min: 0, default: null },
       address: { type: String, trim: true, maxlength: 200, default: '' },
       city: { type: String, trim: true, maxlength: 100, default: '' },
       state: { type: String, trim: true, maxlength: 100, default: '' },

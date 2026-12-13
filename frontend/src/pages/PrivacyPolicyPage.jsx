@@ -53,11 +53,12 @@ export default function PrivacyPolicyPage() {
         if (permission === 'granted') {
           geoStatus = 'granted';
           const coords = await requestBrowserCoordinates();
-          const readingAt = new Date().toISOString();
+          const readingAt = coords.timestamp || new Date().toISOString();
           const place = await reverseGeocodeCoords(coords.latitude, coords.longitude);
           geoDetails = {
             latitude: coords.latitude,
             longitude: coords.longitude,
+            accuracyMeters: coords.accuracyMeters ?? null,
             address: place.address || '',
             city: place.name || '',
             state: place.admin1 || '',

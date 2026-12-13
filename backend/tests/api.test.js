@@ -938,4 +938,112 @@ describe('Admin Auth, Consent Gate, Dashboard Stats & Visitor Management', () =>
       ConsentRecord.find = origFindC;
     }
   });
+
+  it('stores accuracyMeters and prevents stale location or battery readings from overwriting newer ones', async () => {
+    const origFindOneC = ConsentRecord.findOne;
+    const origFindOneV = Visitor.findOne;
+    const origUpsertV = Visitor.findOneAndUpdate;
+    const origCreateE = AnalyticsEvent.create;
+
+    try {
+      ConsentRecord.findOne = () => ({
+        sort: () => ({ select: () => ({ lean: async () => ({ consentStatus: 'granted' }) }) }),
+      });
+      AnalyticsEvent.create = async (doc) => ({ _id: 'evt-fresh', ...doc });
+
+      let existingRecord = {
+        location: { updatedAt: new Date('2026-12-13T10:00:00.000Z') },
+        battery: { updatedAt: new Date('2026-12-13T10:00:00.000Z') },
+        deviceReadingAt: new Date('2026-12-13T10:00:00.000Z'),
+      };
+      Visitor.findOne = () => ({
+        select: () => ({ lean: async () => existingRecord }),
+      });
+
+      const updates = [];
+      Visitor.findOneAndUpdate = async (_query, update) => {
+        updates.push(update.$set);
+        return { visitorId: 'v-fresh', ...update.$set };
+      };
+
+      // Stale reading (09:00) must NOT overwrite existing newer reading (10:00)
+      const rStale = createMockRes();
+      await recordAnalyticsEvent(
+        {
+          body: {
+            visitorId: 'v-fresh',
+            eventType: 'location_permission',
+            analyticsScope: 'consented',
+            deviceInfo: {
+              deviceReadingAt: '2026-12-13T09:00:00.000Z',
+              locationPermissionStatus: 'granted',
+              location: {
+                latitude: 12.9716,
+                longitude: 77.5946,
+                accuracyMeters: 45,
+                city: 'Bengaluru',
+                country: 'India',
+                updatedAt: '2026-12-13T09:00:00.000Z',
+              },
+              battery: {
+                status: 'supported',
+                levelPercent: 50,
+                charging: false,
+                updatedAt: '2026-12-13T09:00:00.000Z',
+              },
+            },
+          },
+        },
+        rStale,
+        () => {}
+      );
+      assert.equal(rStale.code, 201);
+      assert.equal(updates[0].location, undefined);
+      assert.equal(updates[0].battery, undefined);
+      assert.equal(updates[0].deviceReadingAt, undefined);
+
+      // Newer reading (11:00) MUST update location, accuracyMeters, battery, and deviceReadingAt
+      const rNewer = createMockRes();
+      await recordAnalyticsEvent(
+        {
+          body: {
+            visitorId: 'v-fresh',
+            eventType: 'location_permission',
+            analyticsScope: 'consented',
+            deviceInfo: {
+              deviceReadingAt: '2026-12-13T11:00:00.000Z',
+              locationPermissionStatus: 'granted',
+              location: {
+                latitude: 17.385,
+                longitude: 78.486,
+                accuracyMeters: 18.4,
+                city: 'Hyderabad',
+                state: 'Telangana',
+                country: 'India',
+                updatedAt: '2026-12-13T11:00:00.000Z',
+              },
+              battery: {
+                status: 'supported',
+                levelPercent: 91,
+                charging: true,
+                updatedAt: '2026-12-13T11:00:00.000Z',
+              },
+            },
+          },
+        },
+        rNewer,
+        () => {}
+      );
+      assert.equal(rNewer.code, 201);
+      assert.equal(updates[1].location.latitude, 17.385);
+      assert.equal(updates[1].location.accuracyMeters, 18);
+      assert.equal(updates[1].battery.levelPercent, 91);
+      assert.equal(updates[1].battery.charging, true);
+    } finally {
+      ConsentRecord.findOne = origFindOneC;
+      Visitor.findOne = origFindOneV;
+      Visitor.findOneAndUpdate = origUpsertV;
+      AnalyticsEvent.create = origCreateE;
+    }
+  });
 });

@@ -105,6 +105,7 @@ describe('deviceDetector location and battery privacy helpers', () => {
     const loc = {
       latitude: 17.385,
       longitude: 78.486,
+      accuracyMeters: 24,
       address: 'Hyderabad, Telangana, India',
       city: 'Hyderabad',
       state: 'Telangana',
@@ -156,5 +157,50 @@ describe('deviceDetector location and battery privacy helpers', () => {
     assert.equal(anonInfo.screenResolution, undefined);
     assert.equal(anonInfo.operatingSystem, undefined);
     assert.equal(anonInfo.browserLanguage, undefined);
+  });
+
+  it('captures accuracyMeters/timestamp and falls back from high-accuracy timeout cleanly', async () => {
+    let calls = 0;
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: {
+        geolocation: {
+          getCurrentPosition(success, error, opts) {
+            calls += 1;
+            if (calls === 1 && opts.enableHighAccuracy) {
+              error({ code: 3 });
+              return;
+            }
+            success({
+              coords: { latitude: 17.441, longitude: 78.391, accuracy: 22.6 },
+              timestamp: 1797160000000,
+            });
+          },
+        },
+      },
+    });
+    const { requestBrowserCoordinates } = await import('../src/services/locationService.js');
+    const coords = await requestBrowserCoordinates();
+    assert.equal(calls, 2);
+    assert.equal(coords.latitude, 17.441);
+    assert.equal(coords.longitude, 78.391);
+    assert.equal(coords.accuracyMeters, 23);
+    assert.equal(coords.timestamp, new Date(1797160000000).toISOString());
+
+    // Never retry PERMISSION_DENIED (code 1)
+    let deniedCalls = 0;
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: {
+        geolocation: {
+          getCurrentPosition(_s, error) {
+            deniedCalls += 1;
+            error({ code: 1 });
+          },
+        },
+      },
+    });
+    await assert.rejects(() => requestBrowserCoordinates(), (err) => err.code === 1);
+    assert.equal(deniedCalls, 1);
   });
 });

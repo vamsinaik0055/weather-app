@@ -164,9 +164,16 @@ export function collectPermittedDeviceInfo(
     typeof locationDetails.latitude === 'number' &&
     typeof locationDetails.longitude === 'number'
   ) {
+    const rawAcc = locationDetails.accuracyMeters;
+    const accuracyMeters =
+      rawAcc !== null && rawAcc !== undefined && Number.isFinite(Number(rawAcc)) && Number(rawAcc) >= 0
+        ? Math.round(Number(rawAcc))
+        : null;
+
     baseInfo.location = {
       latitude: locationDetails.latitude,
       longitude: locationDetails.longitude,
+      accuracyMeters,
       address: locationDetails.address || '',
       city: locationDetails.city || locationDetails.name || '',
       state: locationDetails.state || locationDetails.admin1 || '',
